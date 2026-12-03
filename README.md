@@ -95,3 +95,5 @@ Supabase에는 `supabase/migrations/202612030001_response_options.sql`을 먼저
 공개 사이트의 비밀번호 찾기는 Supabase Auth를 사용합니다. Authentication의 URL Configuration에서 `https://0verhydrated.github.io/when2meet/?view=app&recovery=1`을 Redirect URL에 허용합니다. 링크는 요청한 브라우저에서 열어야 하며, PKCE 코드가 실제 복구용으로 확인된 경우에만 비밀번호 변경을 허용합니다. 메일 오류나 만료된 링크는 새 링크 요청으로 안내합니다. 공개 사용자에게 메일을 보내려면 Supabase의 SMTP 제공자와 발송 제한을 확인해야 합니다. 기본 메일 서비스는 수신 대상과 발송량에 제한이 있습니다. 이메일이 잘못 등록된 계정은 해당 주소를 받을 수 없으면 이 기능으로 복구할 수 없습니다.
 
 자체 서버의 SMTP_URL은 smtp:// 또는 smtps:// 주소이며 아이디·비밀번호의 특수문자는 URL 인코딩합니다. 평문 SMTP에도 STARTTLS를 요구합니다. 주소별 요청 횟수를 제한하고 가입 여부와 관계없이 동일한 접수 메시지를 반환합니다. 토큰과 메일 주소는 로그에 남기지 않습니다.
+
+기존 약속의 조회 지연 수정은 `supabase/migrations/202612030002_meeting_query_performance.sql`을 이어서 적용합니다. 고정 일정 제외 계산을 응답당 한 번만 수행하고 집계 중 재사용합니다. 데이터와 접근 권한은 변경하지 않습니다. 14일·672칸의 기존 응답 조회를 회귀 검사합니다.
