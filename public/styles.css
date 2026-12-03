@@ -288,3 +288,6 @@ input[aria-invalid="true"] { border-color: var(--color-error); }
 #library-status, #export-status { font-size: .875rem; }
 
 .slot.fixed-time:not([aria-pressed="true"]) { background: var(--color-blocked); background-image: repeating-linear-gradient(135deg,transparent,transparent 5px,var(--color-rule) 5px,var(--color-rule) 6px); cursor: crosshair; }
+
+.early-hours-option { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; cursor: pointer; }
+.early-hours-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-accent); }
