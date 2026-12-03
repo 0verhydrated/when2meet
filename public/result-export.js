@@ -73,7 +73,7 @@ export async function resultImageBlob(data, filter = 'all') {
     ctx.strokeStyle = '#d5dfd3'; ctx.lineWidth = 0.5; ctx.strokeRect(left, upper, column, row);
     text(label, left + column / 2, upper + row / 2, 13, 500, match && amount && Math.ceil(amount / total * 5) === 5 ? '#ffffff' : '#20312b', 'center');
   }
-  text(model.people.some(person => person.key === filter) ? '✓는 가능, —는 선택하지 않은 시간이에요.' : model.total ? '각 칸은 가능 인원 / 응답 인원이에요.' : '아직 저장된 응답이 없어요.', 24, height - 20, 12, 400, '#566459');
+  text(model.people.some(person => person.key === filter) ? '색칠된 칸은 가능, —는 선택하지 않은 시간이에요.' : model.total ? '각 칸은 가능 인원 / 응답 인원이에요.' : '아직 저장된 응답이 없어요.', 24, height - 20, 12, 400, '#566459');
   return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('이미지를 만들지 못했어요.')), 'image/png'));
 }
 

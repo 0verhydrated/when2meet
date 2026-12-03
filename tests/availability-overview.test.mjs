@@ -40,7 +40,7 @@ test('Combined result views keep individual availability separate from aggregate
   const first = model.people[0].key, second = model.people[1].key;
   assert.equal(overviewFilterLabel(model, first), '민준 (1)');
   assert.equal(overviewCell(model, '2026-11-24|570', first).text, '—');
-  assert.equal(overviewCell(model, '2026-11-24|570', second).text, '✓');
+  assert.equal(overviewCell(model, '2026-11-24|570', second).text, '');
   assert.equal(overviewCell(model, '2026-11-24|570', 'all').text, '1/2');
   assert.equal(overviewCell(model, '2026-11-24|570', 'best').text, '—');
   assert.equal(overviewCell(model, '2026-11-24|540', 'best').text, '2/2');

@@ -45,7 +45,7 @@ export function overviewCell(model, slot, filter) {
   const total = person ? 1 : model.total;
   const match = filter === 'onlyMe' ? model.mySlots.size > 0 && model.total >= 2 && !model.mySlots.has(slot) && count === model.total - 1 : matchesOverviewFilter(count, model, person ? 'all' : filter);
   const level = count > 0 ? Math.min(5, Math.ceil(count / total * 5)) : 0;
-  return { count, total, match, level, text: person ? count ? '✓' : '—' : match && total ? `${count}/${total}` : '—' };
+  return { count, total, match, level, text: person ? count ? '' : '—' : match && total ? `${count}/${total}` : '—' };
 }
 export function overviewTooltipMarkup(model, slot) {
   const people = overviewSlotDetails(model, slot);
@@ -120,7 +120,7 @@ export function mountAvailabilityOverview(container, data, state) {
     }
     bindGridKeyboard(grid, model.dates);
     const matching = model.slots.filter(slot => person ? person.slots.has(slot) : overviewCell(model, slot, state.filter).match).length;
-    const summary = state.filter === 'onlyMe' ? (model.mySlots.size ? `나를 제외한 참여자 전원이 가능한 시간: ${matching}칸` : '가능한 시간을 먼저 선택하고 저장해 주세요. 빈 응답은 참여 인원에 포함하지 않아요.') : !model.total ? '아직 저장된 응답이 없어요.' : person ? `${person.label}: ${matching ? '✓는 가능, —는 선택하지 않은 시간이에요.' : '가능한 시간을 선택하지 않았어요.'}` : state.filter === 'best' && !matching ? '아직 가능한 시간으로 선택한 사람이 없어요.' : state.filter === 'all' ? `${model.total}명의 저장된 응답을 표시해요.` : `가장 많이 가능: ${matching}칸 / 전체 기간 기준, 최대 ${model.maximum}명`;
+    const summary = state.filter === 'onlyMe' ? (model.mySlots.size ? `나를 제외한 참여자 전원이 가능한 시간: ${matching}칸` : '가능한 시간을 먼저 선택하고 저장해 주세요. 빈 응답은 참여 인원에 포함하지 않아요.') : !model.total ? '아직 저장된 응답이 없어요.' : person ? `${person.label}: ${matching ? '색칠된 칸은 가능, —는 선택하지 않은 시간이에요.' : '가능한 시간을 선택하지 않았어요.'}` : state.filter === 'best' && !matching ? '아직 가능한 시간으로 선택한 사람이 없어요.' : state.filter === 'all' ? `${model.total}명의 저장된 응답을 표시해요.` : `가장 많이 가능: ${matching}칸 / 전체 기간 기준, 최대 ${model.maximum}명`;
     container.querySelector('#overview-summary').textContent = summary;
     const tab = container.querySelector('[role="tab"][aria-selected="true"]');
     container.querySelector('#overview-panel').setAttribute('aria-labelledby', tab.id);

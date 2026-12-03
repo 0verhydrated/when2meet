@@ -185,7 +185,7 @@ function drawGrid(focusSlot) {
   grid.style.setProperty('--schedule-columns', String(dates.length));
   grid.innerHTML = timeAxisMarkup(minutes) + dates.map(date => `<div class="slot-col"><button type="button" class="col-head select-date" data-select-date="${date}">${dateLabel(date)}</button>${minutes.map(minute => {
     const slot = date + '|' + minute; const blocked = blockedBy(slot); const fixed = fixedBy(slot); const pressed = selected.has(slot); const count = savedMeeting.counts[slot] || 0;
-    return `<button type="button" class="slot${fixed ? ' fixed-time' : ''}${blocked ? ' blocked' : ''}" data-slot="${slot}" aria-pressed="${pressed}" ${blocked ? 'aria-disabled="true"' : ''} tabindex="${slot === tabStop ? '0' : '-1'}" aria-label="${dateLabel(date)} ${timeLabel(minute)}부터 ${timeLabel(minute + 30)}까지, ${pressed ? '선택됨' : '선택 안 됨'}${fixed ? ', ' + escape(fixed.name) + ' 고정 일정' : ''}, ${count}명 가능">${!blocked && pressed ? '✓' : ''}</button>`;
+    return `<button type="button" class="slot${fixed ? ' fixed-time' : ''}${blocked ? ' blocked' : ''}" data-slot="${slot}" aria-pressed="${pressed}" ${blocked ? 'aria-disabled="true"' : ''} tabindex="${slot === tabStop ? '0' : '-1'}" aria-label="${dateLabel(date)} ${timeLabel(minute)}부터 ${timeLabel(minute + 30)}까지, ${pressed ? '선택됨' : '선택 안 됨'}${fixed ? ', ' + escape(fixed.name) + ' 고정 일정' : ''}, ${count}명 가능"></button>`;
   }).join('')}</div>`).join('') + timeAxisMarkup(minutes, true);
   schedulePainter = bindScheduleGrid(grid, scroll, { columns: dates, read: () => selected, write: value => { selected = value; }, blocked: blockedBy, locked: () => loadingResponse, touch: () => touchPainting, preview: refreshSlotButtons, commit: changed, settled: () => { selected = new Set(responseEditor.state.slots); refreshSlotButtons(); } });
   scroll.scrollLeft = position.left; scroll.scrollTop = position.top;
@@ -205,7 +205,7 @@ function refreshSlotButtons() {
     const slot = button.dataset.slot, [date, minute] = slot.split('|'), blocked = blockedBy(slot), pressed = !blocked && selected.has(slot), fixed = fixedBy(slot);
     button.setAttribute('aria-pressed', String(pressed)); button.classList.toggle('blocked', Boolean(blocked)); button.classList.toggle('fixed-time', Boolean(fixed));
     if (blocked) button.setAttribute('aria-disabled', 'true'); else button.removeAttribute('aria-disabled');
-    button.textContent = !blocked && pressed ? '✓' : ''; button.disabled = loadingResponse;
+    button.textContent = ''; button.disabled = loadingResponse;
     button.setAttribute('aria-label', `${dateLabel(date)} ${timeLabel(Number(minute))}부터 ${timeLabel(Number(minute) + 30)}까지, ${pressed ? '선택됨' : '선택 안 됨'}${fixed ? ', ' + fixed.name + ' 고정 일정' : ''}, ${savedMeeting.counts[slot] || 0}명 가능`);
   });
   refreshDateButtons();
