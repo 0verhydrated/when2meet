@@ -13,10 +13,10 @@ test('XLSX contains typed counts, dates and midnight intervals, duplicate names 
   assert.equal(sheets[0].data[4][1].value, 2);
   assert.equal(sheets[0].data[4][1].type, Number);
   assert.ok(sheets[0].data[2][1].value instanceof Date);
-  assert.equal(sheets[1].data[1][0].value, '민준 (1)');
+  assert.equal(sheets[1].data[1][0].value, '민준');
   assert.equal(sheets[1].data[1][3].value, 1);
   assert.equal(sheets[1].data[1][3].format, '[h]:mm');
-  assert.equal(sheets[1].data[2][0].value, '민준 (2)');
+  assert.equal(sheets[1].data[2][0].value, '=HYPERLINK("x")');
   const zip = unzipSync(new Uint8Array(await writeExcelFile(sheets).toBuffer()));
   const xml = Object.values(zip).map(bytes => strFromU8(bytes)).join('\n');
   assert.doesNotMatch(xml, /never-export|private-do-not-export|<f[ >]/);

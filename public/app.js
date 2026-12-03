@@ -2,7 +2,7 @@ import './demo.js';
 import { saveScheduleDialog, loadScheduleDialog } from './saved-schedules.js';
 import { exportMeetingResult } from './result-export.js';
 import { openMeetingDeletion } from './meeting-deletion.js';
-import { renderAuth } from './auth-ui.js';
+import { renderAuth, renderRecoveryRequest, renderRecoveryPassword } from './auth-ui.js';
 import { requestApi } from './backend.js';
 import { pageUrl, pageMarkup } from './navigation.js';
 import { mountEverytimeImport } from './everytime-import.js';
@@ -24,12 +24,14 @@ const halfHourOptions = (selected, first, last) => Array.from({ length: (last - 
 const params = new URLSearchParams(location.search);
 const appContent = document.querySelector('#app-content');
 const meetingId = /^\/m\/([a-f0-9]{32})$/.exec(location.pathname)?.[1] || (/^[a-f0-9]{32}$/.test(params.get('meeting') || '') ? params.get('meeting') : null);
-const isApp = location.pathname === '/app' || params.get('view') === 'app' || Boolean(meetingId);
+const recoveryError = new URLSearchParams(location.hash.slice(1)).has('error');
+const isApp = location.pathname === '/app' || params.get('view') === 'app' || Boolean(meetingId) || params.get('auth') === 'forgot' || params.has('recovery') || params.has('code') || recoveryError;
 let me;
 let dirty = false;
 let savedMeeting;
 let selected = new Set();
 let responseEditor;
+let fixedSelections = new Set();
 let loadingResponse = false;
 let resultsRequest = 0;
 let exportingResult = false;
@@ -47,7 +49,7 @@ function authView() {
   const requested = new URL(params.get('return_to') || location.pathname + location.search, location.origin);
   const returnTo = requested.origin === location.origin && (requested.pathname === new URL('.', import.meta.url).pathname || requested.pathname === '/app' || /^\/m\/[a-f0-9]{32}$/.test(requested.pathname)) ? pageUrl(requested.pathname + requested.search) : pageUrl('/app');
   const signup = params.has('signup');
-  renderAuth(appContent, { signup, loginUrl: pageUrl('/app?return_to=' + encodeURIComponent(returnTo)), signupUrl: pageUrl('/app?signup=1&return_to=' + encodeURIComponent(returnTo)), homeUrl: pageUrl('/'), unavailable: me.auth_mode === 'password' ? '' : '자체 회원가입 서버가 연결되지 않았습니다. 현재는 계정을 만들 수 없습니다.', onSubmit: async values => { await api('/auth/' + (signup ? 'register' : 'login'), { method: 'POST', body: JSON.stringify(values) }); location.href = returnTo; } });
+  renderAuth(appContent, { signup, loginUrl: pageUrl('/app?return_to=' + encodeURIComponent(returnTo)), signupUrl: pageUrl('/app?signup=1&return_to=' + encodeURIComponent(returnTo)), homeUrl: pageUrl('/'), resetUrl: pageUrl('/app?auth=forgot'), notice: params.get('reset') === 'done' ? '비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.' : '', unavailable: me.auth_mode === 'password' ? '' : '자체 회원가입 서버가 연결되지 않았습니다. 현재는 계정을 만들 수 없습니다.', onSubmit: async values => { await api('/auth/' + (signup ? 'register' : 'login'), { method: 'POST', body: JSON.stringify(values) }); location.href = returnTo; } });
 }
 function profileView(editing = false) {
   renderPage( (editing ? appTop('내 계정', '참여자에게 표시될 이름을 관리해요.') + appTabs('account') : '') + `<div class="${editing ? 'form-panel' : 'auth-panel'}">${editing ? '' : '<h1 id="app-heading">어떤 이름으로 만날까요?</h1><p>약속에 표시할 이름을 등록하면 회원가입이 완료돼요.</p>'}<form id="profile-form"><div class="field"><label for="profile-name">이름</label><input id="profile-name" name="name" autocomplete="nickname" maxlength="30" required value="${escape(me.user?.name || '')}"></div><p id="form-status" class="inline-status" role="status"></p><div class="form-actions"><button class="button" type="submit">${editing ? '이름 저장' : '가입하고 시작하기'}</button>${editing ? '<button class="quiet-button" type="button" id="logout">로그아웃</button>' : ''}</div></form></div>`);
@@ -117,12 +119,14 @@ function drawFixed() {
 }
 function meetingDates(meeting) { return Array.from({ length: (Date.parse(meeting.end_date) - Date.parse(meeting.start_date)) / 86400000 + 1 }, (_, index) => offsetDate(meeting.start_date, index)); }
 function meetingSlots(meeting) { return meetingDates(meeting).flatMap(date => Array.from({ length: (meeting.end_hour - meeting.start_hour) * 2 }, (_, index) => `${date}|${meeting.start_hour * 60 + index * 30}`)); }
-function blockedBy(slot) { const [date, minute] = slot.split('|'); const weekday = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7; return me.fixed.find(item => item.weekday === weekday && Number(minute) < item.end && Number(minute) + 30 > item.start); }
+function fixedBy(slot) { const [date, minute] = slot.split('|'); const weekday = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7; return me.fixed.find(item => item.weekday === weekday && Number(minute) < item.end && Number(minute) + 30 > item.start); }
+function blockedBy(slot) { return !me.features?.fixed_overrides && fixedBy(slot); }
 async function renderMeeting() {
   appContent.classList.add('meeting-page');
   savedMeeting = await api('/meetings/' + meetingId);
   const meeting = savedMeeting.meeting;
   selected = new Set((savedMeeting.mine?.slots || []).filter(slot => !blockedBy(slot)));
+  fixedSelections = new Set(me.features?.fixed_overrides ? [...selected].filter(fixedBy) : []);
   const shareUrl = new URL(pageUrl('/m/' + meetingId), location.origin).href;
   renderPage( '<a class="back-link" href="/app">내 약속으로 돌아가기</a>' + appTop(meeting.title, `${dateLabel(meeting.start_date)} ~ ${dateLabel(meeting.end_date)}`) + `<div class="share-panel"><div class="share-controls"><span class="share-label">공유 링크</span>${savedMeeting.can_delete ? '<button class="quiet-button delete-meeting" id="delete-meeting" type="button">약속 삭제</button>' : ''}<button class="copy-link-button" id="copy-link" type="button" aria-label="공유 링크 복사" title="공유 링크 복사"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div><label class="sr-only" for="share-link">참여 링크</label><input id="share-link" class="share-url" readonly hidden value="${escape(shareUrl)}"><p class="helper" id="copy-status" role="status" hidden></p></div><div class="vote-layout"><section aria-labelledby="vote-heading"><div class="vote-toolbar"><h2 id="vote-heading">가능한 시간을 선택해 주세요</h2><button class="quiet-button" type="button" id="select-all">고정 일정 제외 모두 선택</button><button class="quiet-button" type="button" id="clear-all">선택 해제</button></div><div class="paint-options"><button class="button secondary" id="paint-toggle" type="button" aria-pressed="false">드래그로 칠하기</button></div><div class="schedule-scroll" tabindex="0" role="region" aria-label="시간표 스크롤"><div class="schedule-grid" id="schedule-grid"></div></div><div class="response-actions"><button class="quiet-button" type="button" id="save-schedule">일정 저장</button><button class="quiet-button" type="button" id="load-schedule">불러오기</button><button class="quiet-button" id="undo-response" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>되돌리기</button><button class="quiet-button" id="retry-response" type="button" hidden>다시 저장</button><button class="quiet-button" id="reload-response" type="button" hidden>저장된 응답 불러오기</button></div><p id="library-status" class="inline-status" role="status" hidden></p><p id="form-status" class="inline-status" role="status"></p></section><aside class="results-panel" id="results" aria-labelledby="overview-heading"></aside></div>`);
   const deletionTarget = { ...meeting, has_delete_password: savedMeeting.has_delete_password };
@@ -135,7 +139,7 @@ async function renderMeeting() {
     try { await navigator.clipboard.writeText(shareUrl); const feedback = document.querySelector('#copy-status'); feedback.hidden = false; feedback.textContent = '링크를 복사했어요.'; }
     catch { const input = document.querySelector('#share-link'); input.hidden = false; input.focus(); input.select(); document.querySelector('#copy-status').hidden = false; document.querySelector('#copy-status').textContent = '주소를 선택했어요. 복사 단축키로 복사해 주세요.'; }
   };
-  document.querySelector('#select-all').onclick = () => { if (loadingResponse) return; selected = new Set(meetingSlots(meeting).filter(slot => !blockedBy(slot))); changed(); drawGrid(); };
+  document.querySelector('#select-all').onclick = () => { if (loadingResponse) return; selected = new Set(meetingSlots(meeting).filter(slot => !fixedBy(slot))); changed(); drawGrid(); };
   document.querySelector('#clear-all').onclick = () => { if (loadingResponse) return; selected.clear(); changed(); drawGrid(); };
   const libraryStatus = message => { const node = document.querySelector('#library-status'); node.hidden = false; node.textContent = message; };
   document.querySelector('#save-schedule').onclick = () => {
@@ -145,7 +149,7 @@ async function renderMeeting() {
   document.querySelector('#load-schedule').onclick = () => {
     if (loadingResponse) return; schedulePainter?.finish(false);
     loadScheduleDialog(meeting, () => responseEditor.state.slots, blockedBy, api, slots => {
-      responseEditor.change(slots); drawGrid(); libraryStatus('저장한 일정을 불러왔어요.');
+      changeResponse(slots); drawGrid(); libraryStatus('저장한 일정을 불러왔어요.');
     });
   };
   document.querySelector('#undo-response').onclick = undoResponse;
@@ -155,7 +159,7 @@ async function renderMeeting() {
   const allowed = new Set(meetingSlots(meeting));
   responseEditor = createResponseEditor({
     slots: selected, version: savedMeeting.mine?.version || 0, exists: Boolean(savedMeeting.mine),
-    normalize: slots => slots.filter(slot => allowed.has(slot) && !blockedBy(slot)),
+    normalize: slots => slots.filter(slot => allowed.has(slot) && (!fixedBy(slot) || fixedSelections.has(slot))),
     save: (slots, version) => persistResponse(api, '/meetings/' + meetingId, slots, version),
     onDraft: slots => { if (!schedulePainter?.isPainting()) { selected = new Set(slots); refreshSlotButtons(); } },
     onState: renderResponseState,
@@ -165,7 +169,11 @@ async function renderMeeting() {
   });
   drawGrid(); drawResults();
 }
-function changed() { responseEditor.change([...selected]); }
+function changeResponse(slots) {
+  if (me.features?.fixed_overrides) for (const slot of slots) if (fixedBy(slot)) fixedSelections.add(slot);
+  responseEditor.change(slots);
+}
+function changed() { changeResponse([...selected]); }
 function drawGrid(focusSlot) {
   const meeting = savedMeeting.meeting;
   const dates = meetingDates(meeting);
@@ -176,8 +184,8 @@ function drawGrid(focusSlot) {
   const tabStop = focusSlot || dates[0] + '|' + minutes[0];
   grid.style.setProperty('--schedule-columns', String(dates.length));
   grid.innerHTML = timeAxisMarkup(minutes) + dates.map(date => `<div class="slot-col"><button type="button" class="col-head select-date" data-select-date="${date}">${dateLabel(date)}</button>${minutes.map(minute => {
-    const slot = date + '|' + minute; const blocked = blockedBy(slot); const pressed = selected.has(slot); const count = savedMeeting.counts[slot] || 0;
-    return `<button type="button" class="slot${blocked ? ' blocked' : ''}" data-slot="${slot}" aria-pressed="${pressed}" ${blocked ? 'aria-disabled="true"' : ''} tabindex="${slot === tabStop ? '0' : '-1'}" aria-label="${dateLabel(date)} ${timeLabel(minute)}부터 ${timeLabel(minute + 30)}까지, ${blocked ? escape(blocked.name) + ' 고정 일정' : pressed ? '선택됨' : '선택 안 됨'}, ${count}명 가능">${!blocked && pressed ? '✓' : ''}</button>`;
+    const slot = date + '|' + minute; const blocked = blockedBy(slot); const fixed = fixedBy(slot); const pressed = selected.has(slot); const count = savedMeeting.counts[slot] || 0;
+    return `<button type="button" class="slot${fixed ? ' fixed-time' : ''}${blocked ? ' blocked' : ''}" data-slot="${slot}" aria-pressed="${pressed}" ${blocked ? 'aria-disabled="true"' : ''} tabindex="${slot === tabStop ? '0' : '-1'}" aria-label="${dateLabel(date)} ${timeLabel(minute)}부터 ${timeLabel(minute + 30)}까지, ${pressed ? '선택됨' : '선택 안 됨'}${fixed ? ', ' + escape(fixed.name) + ' 고정 일정' : ''}, ${count}명 가능">${!blocked && pressed ? '✓' : ''}</button>`;
   }).join('')}</div>`).join('') + timeAxisMarkup(minutes, true);
   schedulePainter = bindScheduleGrid(grid, scroll, { columns: dates, read: () => selected, write: value => { selected = value; }, blocked: blockedBy, locked: () => loadingResponse, touch: () => touchPainting, preview: refreshSlotButtons, commit: changed, settled: () => { selected = new Set(responseEditor.state.slots); refreshSlotButtons(); } });
   scroll.scrollLeft = position.left; scroll.scrollTop = position.top;
@@ -194,11 +202,11 @@ let touchPainting = false;
 let schedulePainter;
 function refreshSlotButtons() {
   document.querySelectorAll('#schedule-grid [data-slot]').forEach(button => {
-    const slot = button.dataset.slot, [date, minute] = slot.split('|'), blocked = blockedBy(slot), pressed = !blocked && selected.has(slot);
-    button.setAttribute('aria-pressed', String(pressed)); button.classList.toggle('blocked', Boolean(blocked));
+    const slot = button.dataset.slot, [date, minute] = slot.split('|'), blocked = blockedBy(slot), pressed = !blocked && selected.has(slot), fixed = fixedBy(slot);
+    button.setAttribute('aria-pressed', String(pressed)); button.classList.toggle('blocked', Boolean(blocked)); button.classList.toggle('fixed-time', Boolean(fixed));
     if (blocked) button.setAttribute('aria-disabled', 'true'); else button.removeAttribute('aria-disabled');
     button.textContent = !blocked && pressed ? '✓' : ''; button.disabled = loadingResponse;
-    button.setAttribute('aria-label', `${dateLabel(date)} ${timeLabel(Number(minute))}부터 ${timeLabel(Number(minute) + 30)}까지, ${blocked ? blocked.name + ' 고정 일정' : pressed ? '선택됨' : '선택 안 됨'}, ${savedMeeting.counts[slot] || 0}명 가능`);
+    button.setAttribute('aria-label', `${dateLabel(date)} ${timeLabel(Number(minute))}부터 ${timeLabel(Number(minute) + 30)}까지, ${pressed ? '선택됨' : '선택 안 됨'}${fixed ? ', ' + fixed.name + ' 고정 일정' : ''}, ${savedMeeting.counts[slot] || 0}명 가능`);
   });
   refreshDateButtons();
 }
@@ -209,7 +217,7 @@ function refreshDateButtons() {
     const all = allowed.length > 0 && count === allowed.length;
     button.setAttribute('aria-pressed', all ? 'true' : count ? 'mixed' : 'false');
     button.setAttribute('aria-label', `${dateLabel(button.dataset.selectDate)} 가능한 시간 ${all ? '선택 해제' : '모두 선택'}`);
-    button.title = allowed.length ? '고정 일정을 제외한 해당 날짜의 시간을 선택하거나 해제해요.' : '고정 일정으로 선택 가능한 시간이 없어요.';
+    button.title = allowed.length ? '해당 날짜의 시간을 선택하거나 해제해요.' : '선택 가능한 시간이 없어요.';
     button.disabled = loadingResponse || !allowed.length;
   }
 }
@@ -262,7 +270,7 @@ async function refreshMeetingResults() {
   const request = ++resultsRequest;
   const [meeting, profile] = await Promise.all([api('/meetings/' + meetingId), api('/me')]);
   if (request !== resultsRequest) return;
-  savedMeeting = meeting; me = profile; responseEditor.revalidate(); drawResults(); refreshSlotButtons();
+  savedMeeting = meeting; me = profile; if (!responseEditor.state.dirty) fixedSelections = new Set(me.features?.fixed_overrides ? (meeting.mine?.slots || []).filter(fixedBy) : []); responseEditor.revalidate(); drawResults(); refreshSlotButtons();
 }
 async function reloadResponse() {
   if (loadingResponse) return;
@@ -285,6 +293,12 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 window.addEventListener('beforeunload', event => { if (dirty) { void responseEditor?.flush(); event.preventDefault(); event.returnValue = ''; } });
 async function boot() {
   try {
+    if (params.get('auth') === 'forgot') { renderRecoveryRequest(appContent, { api, loginUrl: pageUrl('/app') }); return; }
+    if (params.has('recovery') || params.has('code') || recoveryError) {
+      const token = new URLSearchParams(location.hash.slice(1)).get('reset_token'), code = params.get('code');
+      history.replaceState(null, '', pageUrl('/app?recovery=1'));
+      await renderRecoveryPassword(appContent, { api, token, code, loginUrl: pageUrl('/app?reset=done'), requestUrl: pageUrl('/app?auth=forgot') }); return;
+    }
     me = await api('/me');
     if (me.user) { document.querySelector('#account-link').textContent = '내 약속'; document.querySelector('#signup-link').textContent = me.user.name + '님'; document.querySelector('#signup-link').href = pageUrl('/app?tab=account'); }
     if (!isApp) return;

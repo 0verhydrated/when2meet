@@ -286,3 +286,5 @@ input[aria-invalid="true"] { border-color: var(--color-error); }
 .app-dialog h2 { margin-bottom: 16px; }
 .app-dialog select { width: 100%; min-width: 0; }
 #library-status, #export-status { font-size: .875rem; }
+
+.slot.fixed-time:not([aria-pressed="true"]) { background: var(--color-blocked); background-image: repeating-linear-gradient(135deg,transparent,transparent 5px,var(--color-rule) 5px,var(--color-rule) 6px); cursor: crosshair; }

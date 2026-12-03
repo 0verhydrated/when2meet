@@ -7,9 +7,9 @@ const meeting = { start_date: '2026-11-24', end_date: '2026-11-25', start_hour: 
 const people = [{ name: '민준', slots: ['2026-11-24|540', '2026-11-25|540'] }, { name: '민준', slots: ['2026-11-24|540', '2026-11-24|570'] }, { name: '서연', slots: [] }];
 test('Overview counts and detail names agree, including duplicate names and empty responses', () => {
   const model = buildOverviewModel(meeting, people);
-  assert.equal(model.total, 3); assert.equal(model.maximum, 2);
+  assert.equal(model.total, 2); assert.equal(model.maximum, 2);
   assert.deepEqual(model.counts, { '2026-11-24|540': 2, '2026-11-24|570': 1, '2026-11-25|540': 1, '2026-11-25|570': 0 });
-  assert.deepEqual(overviewSlotDetails(model, '2026-11-24|570'), { available: ['민준 (2)'], unselected: ['민준 (1)', '서연'] });
+  assert.deepEqual(overviewSlotDetails(model, '2026-11-24|570'), { available: ['민준 (2)'], unselected: ['민준 (1)'] });
   assert.equal(overviewSlotDetails(model, '1999-01-01|540'), null);
   assert.deepEqual(people[2].slots, []);
 });
@@ -41,9 +41,21 @@ test('Combined result views keep individual availability separate from aggregate
   assert.equal(overviewFilterLabel(model, first), '민준 (1)');
   assert.equal(overviewCell(model, '2026-11-24|570', first).text, '—');
   assert.equal(overviewCell(model, '2026-11-24|570', second).text, '✓');
-  assert.equal(overviewCell(model, '2026-11-24|570', 'all').text, '1/3');
+  assert.equal(overviewCell(model, '2026-11-24|570', 'all').text, '1/2');
   assert.equal(overviewCell(model, '2026-11-24|570', 'best').text, '—');
-  assert.equal(overviewCell(model, '2026-11-24|540', 'best').text, '2/3');
-  assert.equal(model.slots.some(slot => overviewCell(model, slot, model.people[2].key).count), false);
+  assert.equal(overviewCell(model, '2026-11-24|540', 'best').text, '2/2');
+  assert.equal(model.people.some(person => person.label === '서연'), false);
   assert.deepEqual(people[2].slots, []);
+});
+
+test('Only-me view requires an active self response and every other active participant', () => {
+  const a='2026-11-24|540', b='2026-11-24|570', c='2026-11-25|540';
+  const people=[{name:'동명이인',slots:[a]},{name:'동명이인',slots:[a,b,c]},{name:'셋째',slots:[b]},{name:'빈 응답',slots:[]}];
+  const model=buildOverviewModel(meeting,people,{slots:[a]});
+  assert.equal(model.total,3);
+  assert.equal(overviewCell(model,b,'onlyMe').match,true);
+  assert.equal(overviewCell(model,a,'onlyMe').match,false);
+  assert.equal(overviewCell(model,c,'onlyMe').match,false);
+  assert.equal(overviewCell(buildOverviewModel(meeting,people,{slots:[]}),b,'onlyMe').match,false);
+  assert.equal(overviewCell(buildOverviewModel(meeting,[people[0]],{slots:[a]}),b,'onlyMe').match,false);
 });

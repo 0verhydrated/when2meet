@@ -1,4 +1,4 @@
-import { meetingSlots, effectiveSlots, summarize } from './scheduling.js';
+import { meetingSlots, effectiveSlots, isBlocked, summarize } from './scheduling.js';
 import { fetchEverytime, EverytimeError } from './everytime.js';
 import { validDeletionPassword, hashDeletionPassword, verifyDeletionPassword } from './meeting-password.js';
 
@@ -48,7 +48,7 @@ export async function handle(request, env, assets = STATIC_ASSETS) {
     const identity = request.headers.get('oai-authenticated-user-id');
     const user = identity ? await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(identity).first() : null;
     const publicUser = user ? { id: user.id, name: user.name, email: user.email } : null;
-    if (url.pathname === '/api/me' && request.method === 'GET') return json({ authenticated: Boolean(identity), auth_mode: env.AUTH_MODE || 'platform', user: publicUser, fixed: user ? JSON.parse(user.fixed_json) : [], fixed_version: user?.fixed_version || 0 });
+    if (url.pathname === '/api/me' && request.method === 'GET') return json({ authenticated: Boolean(identity), auth_mode: env.AUTH_MODE || 'platform', user: publicUser, fixed: user ? JSON.parse(user.fixed_json) : [], fixed_version: user?.fixed_version || 0, features: { fixed_overrides: true } });
     check(identity, '로그인 후 이용해 주세요.', 401);
     if (url.pathname === '/api/profile' && request.method === 'POST') {
       const value = await body(request);
@@ -82,7 +82,7 @@ export async function handle(request, env, assets = STATIC_ASSETS) {
       check(original, '약속 링크를 찾을 수 없어요.', 404);
       const allowed = new Set(meetingSlots(original));
       check(Array.isArray(value.slots) && value.slots.length <= allowed.size && value.slots.every(slot => typeof slot === 'string' && allowed.has(slot)), '저장할 시간이 약속 범위를 벗어났어요.');
-      const slots = effectiveSlots([...new Set(value.slots)], JSON.parse(user.fixed_json));
+      const slots = value.allow_fixed === true ? [...new Set(value.slots)] : effectiveSlots([...new Set(value.slots)], JSON.parse(user.fixed_json));
       const id = crypto.randomUUID().replaceAll('-', '');
       const saved = await env.DB.prepare('INSERT INTO saved_schedules (id, user_id, name, start_date, end_date, start_hour, end_hour, slots_json) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM saved_schedules WHERE user_id = ? AND deleted_at IS NULL) < 30 RETURNING id').bind(id, identity, value.name.trim(), original.start_date, original.end_date, original.start_hour, original.end_hour, JSON.stringify(slots), identity).first();
       check(saved, '일정은 최대 30개까지 저장할 수 있어요. 사용하지 않는 일정을 지워 주세요.', 409);
@@ -96,6 +96,10 @@ export async function handle(request, env, assets = STATIC_ASSETS) {
     }
     if (url.pathname === '/api/meetings' && request.method === 'GET') {
       const rows = await env.DB.prepare('SELECT m.id, m.owner_id, m.title, m.start_date, m.end_date, m.start_hour, m.end_hour, m.created_at, m.owner_id = ? AS can_delete, m.delete_password_hash IS NOT NULL AS has_delete_password, (SELECT COUNT(*) FROM responses r WHERE r.meeting_id = m.id) AS response_count FROM meetings m WHERE m.deleted_at IS NULL AND (m.owner_id = ? OR EXISTS (SELECT 1 FROM responses r WHERE r.meeting_id = m.id AND r.user_id = ?)) ORDER BY m.created_at DESC, m.rowid DESC LIMIT 100').bind(identity, identity, identity).all();
+      if (rows.results.length) {
+        const responses = await env.DB.prepare('SELECT r.meeting_id, r.slots_json, r.fixed_overrides_json, u.name, u.fixed_json FROM responses r JOIN users u ON u.id = r.user_id WHERE r.meeting_id IN (' + rows.results.map(() => '?').join(',') + ')').bind(...rows.results.map(item => item.id)).all();
+        for (const meeting of rows.results) meeting.response_count = summarize(meeting, responses.results.filter(row => row.meeting_id === meeting.id)).total;
+      }
       return json({ meetings: rows.results });
     }
     if (url.pathname === '/api/meetings' && request.method === 'POST') {
@@ -138,16 +142,18 @@ export async function handle(request, env, assets = STATIC_ASSETS) {
         const allowed = new Set(meetingSlots(meeting));
         check(Array.isArray(value.slots) && value.slots.length <= allowed.size && value.slots.every(slot => typeof slot === 'string' && allowed.has(slot)), '선택한 시간이 약속 범위를 벗어났어요.');
         check(Number.isInteger(value.version) && value.version >= 0, '참여 정보 버전을 확인해 주세요.');
-        const slots = effectiveSlots([...new Set(value.slots)], JSON.parse(user.fixed_json));
-        const saved = await env.DB.prepare('INSERT INTO responses (meeting_id, user_id, slots_json) VALUES (?, ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET slots_json = excluded.slots_json, version = responses.version + 1, updated_at = CURRENT_TIMESTAMP WHERE responses.version = ? RETURNING version').bind(meeting.id, identity, JSON.stringify(slots), value.version).first();
+        const fixed = JSON.parse(user.fixed_json);
+        const slots = value.allow_fixed === true ? [...new Set(value.slots)] : effectiveSlots([...new Set(value.slots)], fixed);
+        const overrides = slots.filter(slot => isBlocked(slot, fixed));
+        const saved = await env.DB.prepare('INSERT INTO responses (meeting_id, user_id, slots_json, fixed_overrides_json) VALUES (?, ?, ?, ?) ON CONFLICT(meeting_id, user_id) DO UPDATE SET slots_json = excluded.slots_json, fixed_overrides_json = excluded.fixed_overrides_json, version = responses.version + 1, updated_at = CURRENT_TIMESTAMP WHERE responses.version = ? RETURNING version').bind(meeting.id, identity, JSON.stringify(slots), JSON.stringify(overrides), value.version).first();
         check(saved, '다른 창에서 참여 정보가 바뀌었어요. 새로고침 후 다시 제출해 주세요.', 409);
         return json({ slots, version: saved.version });
       }
       if (!match[2] && request.method === 'GET') {
-        const rows = await env.DB.prepare('SELECT r.user_id, r.slots_json, r.version, u.name, u.fixed_json FROM responses r JOIN users u ON u.id = r.user_id WHERE r.meeting_id = ? ORDER BY r.updated_at, r.user_id').bind(meeting.id).all();
+        const rows = await env.DB.prepare('SELECT r.user_id, r.slots_json, r.fixed_overrides_json, r.version, u.name, u.fixed_json FROM responses r JOIN users u ON u.id = r.user_id WHERE r.meeting_id = ? ORDER BY r.updated_at, r.user_id').bind(meeting.id).all();
         const mine = rows.results.find(response => response.user_id === identity);
         const secret = await env.DB.prepare('SELECT delete_password_hash IS NOT NULL AS configured FROM meetings WHERE id = ?').bind(meeting.id).first();
-        return json({ meeting, can_delete: meeting.owner_id === identity, has_delete_password: Boolean(secret.configured), ...summarize(meeting, rows.results), mine: mine ? { slots: JSON.parse(mine.slots_json), version: mine.version } : null });
+        return json({ meeting, can_delete: meeting.owner_id === identity, has_delete_password: Boolean(secret.configured), ...summarize(meeting, rows.results), mine: mine ? { slots: effectiveSlots(JSON.parse(mine.slots_json), JSON.parse(mine.fixed_json), JSON.parse(mine.fixed_overrides_json)), version: mine.version } : null });
       }
     }
     throw new HttpError(404, '요청한 기능을 찾을 수 없어요.');

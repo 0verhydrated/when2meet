@@ -3,7 +3,7 @@ import { timeAxisMarkup, bindGridKeyboard } from './schedule-grid.js';
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const timeLabel = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const dateLabel = date => new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', timeZone: 'Asia/Seoul' }).format(new Date(date + 'T00:00:00+09:00'));
-const filterLabels = { all: '전체 현황', best: '가장 많이 가능' };
+const filterLabels = { all: '전체 현황', best: '가장 많이 가능', onlyMe: '나만 안되는 시간' };
 
 export function participantColumns(participants) {
   const totals = new Map(), seen = new Map();
@@ -14,13 +14,15 @@ export function participantColumns(participants) {
   });
 }
 
-export function buildOverviewModel(meeting, participants) {
+export function buildOverviewModel(meeting, participants, mine = null) {
   const dates = Array.from({ length: (Date.parse(meeting.end_date) - Date.parse(meeting.start_date)) / 86400000 + 1 }, (_, i) => new Date(Date.parse(meeting.start_date + 'T00:00:00Z') + i * 86400000).toISOString().slice(0, 10));
   const minutes = Array.from({ length: (meeting.end_hour - meeting.start_hour) * 2 }, (_, i) => meeting.start_hour * 60 + i * 30);
-  const people = participantColumns(participants);
+  const allowed = new Set(dates.flatMap(date => minutes.map(minute => date + '|' + minute)));
+  const people = participantColumns(participants.map(person => ({ ...person, slots: (person.slots || []).filter(slot => allowed.has(slot)) })).filter(person => person.slots.length));
   const slots = dates.flatMap(date => minutes.map(minute => date + '|' + minute));
   const counts = Object.fromEntries(slots.map(slot => [slot, people.filter(person => person.slots.has(slot)).length]));
-  return { dates, minutes, people, slots, counts, total: people.length, maximum: Math.max(0, ...Object.values(counts)) };
+  const mySlots = new Set((mine?.slots || []).filter(slot => allowed.has(slot)));
+  return { dates, minutes, people, slots, counts, mySlots, total: people.length, maximum: Math.max(0, ...Object.values(counts)) };
 }
 export function matchesOverviewFilter(count, model, filter) {
   if (filter === 'best') return model.maximum > 0 && count === model.maximum;
@@ -41,7 +43,7 @@ export function overviewCell(model, slot, filter) {
   const person = model.people.find(person => person.key === filter);
   const count = person ? Number(person.slots.has(slot)) : model.counts[slot];
   const total = person ? 1 : model.total;
-  const match = matchesOverviewFilter(count, model, person ? 'all' : filter);
+  const match = filter === 'onlyMe' ? model.mySlots.size > 0 && model.total >= 2 && !model.mySlots.has(slot) && count === model.total - 1 : matchesOverviewFilter(count, model, person ? 'all' : filter);
   const level = count > 0 ? Math.min(5, Math.ceil(count / total * 5)) : 0;
   return { count, total, match, level, text: person ? count ? '✓' : '—' : match && total ? `${count}/${total}` : '—' };
 }
@@ -57,7 +59,7 @@ export function mountAvailabilityOverview(container, data, state) {
   if (data.participants.some(person => !Array.isArray(person.slots))) {
     container.innerHTML = '<h2 id="overview-heading">전체 참여 현황</h2><p class="helper">전체 현황을 불러오려면 결과를 새로고침해 주세요.</p>'; return;
   }
-  const model = buildOverviewModel(data.meeting, data.participants);
+  const model = buildOverviewModel(data.meeting, data.participants, data.mine);
   const filters = [...Object.entries(filterLabels), ...model.people.map(person => [person.key, person.label])];
   if (!filters.some(([key]) => key === state.filter)) state.filter = 'all';
   if (!model.slots.includes(state.slot)) state.slot = null;
@@ -117,8 +119,8 @@ export function mountAvailabilityOverview(container, data, state) {
       button.onblur = hideTooltip;
     }
     bindGridKeyboard(grid, model.dates);
-    const matching = model.slots.filter(slot => person ? person.slots.has(slot) : matchesOverviewFilter(model.counts[slot], model, state.filter)).length;
-    const summary = !model.total ? '아직 저장된 응답이 없어요.' : person ? `${person.label}: ${matching ? '✓는 가능, —는 선택하지 않은 시간이에요.' : '가능한 시간을 선택하지 않았어요.'}` : state.filter === 'best' && !matching ? '아직 가능한 시간으로 선택한 사람이 없어요.' : state.filter === 'all' ? `${model.total}명의 저장된 응답을 표시해요.` : `가장 많이 가능: ${matching}칸 / 전체 기간 기준, 최대 ${model.maximum}명`;
+    const matching = model.slots.filter(slot => person ? person.slots.has(slot) : overviewCell(model, slot, state.filter).match).length;
+    const summary = state.filter === 'onlyMe' ? (model.mySlots.size ? `나를 제외한 참여자 전원이 가능한 시간: ${matching}칸` : '가능한 시간을 먼저 선택하고 저장해 주세요. 빈 응답은 참여 인원에 포함하지 않아요.') : !model.total ? '아직 저장된 응답이 없어요.' : person ? `${person.label}: ${matching ? '✓는 가능, —는 선택하지 않은 시간이에요.' : '가능한 시간을 선택하지 않았어요.'}` : state.filter === 'best' && !matching ? '아직 가능한 시간으로 선택한 사람이 없어요.' : state.filter === 'all' ? `${model.total}명의 저장된 응답을 표시해요.` : `가장 많이 가능: ${matching}칸 / 전체 기간 기준, 최대 ${model.maximum}명`;
     container.querySelector('#overview-summary').textContent = summary;
     const tab = container.querySelector('[role="tab"][aria-selected="true"]');
     container.querySelector('#overview-panel').setAttribute('aria-labelledby', tab.id);

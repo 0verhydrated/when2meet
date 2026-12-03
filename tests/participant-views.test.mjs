@@ -17,13 +17,13 @@ test('The chosen person sees all dates at once, with escaped names and correct m
   assert.equal(model.dates.length, 3);
   assert.equal(cells.filter(cell => cell.text === '✓').length, 2);
   assert.equal(cells.filter(cell => cell.text === '—').length, 4);
-  assert.equal(model.slots.map(slot => overviewCell(model, slot, model.people[1].key)).filter(cell => cell.count > 0).length, 0);
+  assert.equal(model.people.length, 1);
   const html = overviewTooltipMarkup(model, '2026-11-24|1410');
   assert.doesNotMatch(html, /<img/); assert.match(html, /&lt;img/);
   assert.match(html, /23:30 ~ 24:00/);
   assert.match(html, /가능한 사람 \(1명\)/);
-  assert.match(html, /선택하지 않은 사람 \(1명\)/);
-  assert.match(html, /불참/);
+  assert.match(html, /선택하지 않은 사람 \(0명\)/);
+  assert.doesNotMatch(html, /불참/);
 });
 test('Participant selector keys keep duplicate names separate and do not depend on other names', () => {
   const people = [{ name: '민준', slots: [] }, { name: '민준', slots: [] }, { name: '민준 (1)', slots: [] }];

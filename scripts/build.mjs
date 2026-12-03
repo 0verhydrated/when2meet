@@ -8,7 +8,7 @@ const assets = {};
 for (const name of ['index.html', 'styles.css', 'tokens.css', 'app.js', 'demo.js', 'auth-ui.js', 'backend.js', 'everytime-import.js', 'fixed-grid.js', 'schedule-grid.js', 'availability-overview.js', 'response-editor.js', 'meeting-deletion.js', 'dialog.js', 'saved-schedules.js', 'result-export.js', 'navigation.js', 'favicon.svg']) assets['/' + name] = { body: await readFile(new URL('public/' + name, root), 'utf8'), type: types[name.split('.').pop()] };
 assets['/xlsx-writer.js'] = { body: await exportWriterSource(), type: types.js };
 let worker = await readFile(new URL('worker/index.js', root), 'utf8');
-worker = worker.replace("import { meetingSlots, effectiveSlots, summarize } from './scheduling.js';", await readFile(new URL('worker/scheduling.js', root), 'utf8'));
+worker = worker.replace("import { meetingSlots, effectiveSlots, isBlocked, summarize } from './scheduling.js';", await readFile(new URL('worker/scheduling.js', root), 'utf8'));
 worker = worker.replace('const STATIC_ASSETS = {};', () => 'const STATIC_ASSETS = ' + JSON.stringify(assets) + ';');
 await mkdir(new URL('dist/server/', root), { recursive: true });
 await mkdir(new URL('dist/.openai/', root), { recursive: true });

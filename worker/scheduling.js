@@ -12,20 +12,20 @@ export function isBlocked(slot, fixed) {
   const start = Number(minute);
   return fixed.some(item => item.weekday === weekday && start < item.end && start + 30 > item.start);
 }
-export function effectiveSlots(slots, fixed) { return slots.filter(slot => !isBlocked(slot, fixed)); }
+export function effectiveSlots(slots, fixed, overrides = []) { const explicit = new Set(overrides); return slots.filter(slot => explicit.has(slot) || !isBlocked(slot, fixed)); }
 export function summarize(meeting, responses) {
   const slots = meetingSlots(meeting);
   const counts = Object.fromEntries(slots.map(slot => [slot, 0]));
   const availableBy = Object.fromEntries(slots.map(slot => [slot, []]));
   const participants = responses.map(response => {
-    const effective = new Set(effectiveSlots(JSON.parse(response.slots_json), JSON.parse(response.fixed_json)));
+    const effective = new Set(effectiveSlots(JSON.parse(response.slots_json), JSON.parse(response.fixed_json), JSON.parse(response.fixed_overrides_json || '[]')));
     return { name: response.name, slots: slots.filter(slot => effective.has(slot)) };
-  });
+  }).filter(person => person.slots.length > 0);
   for (const [index, participant] of participants.entries()) {
     for (const slot of participant.slots) { counts[slot]++; availableBy[slot].push(index); }
   }
   const candidates = [];
-  if (responses.length) {
+  if (participants.length) {
     for (const date of meetingDates(meeting)) {
       let range = null;
       let previousMembers = '';
@@ -42,5 +42,5 @@ export function summarize(meeting, responses) {
     }
   }
   candidates.sort((first, second) => second.count - first.count || first.date.localeCompare(second.date) || first.start - second.start);
-  return { counts, candidates: candidates.slice(0, 8), participants, total: responses.length };
+  return { counts, candidates: candidates.slice(0, 8), participants, total: participants.length };
 }

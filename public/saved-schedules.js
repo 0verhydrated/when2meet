@@ -20,7 +20,7 @@ export function saveScheduleDialog(meeting, slots, api, onSaved) {
   cancel.onclick = () => dialog.close(); dialog.oncancel = event => { if (busy) event.preventDefault(); };
   form.onsubmit = async event => {
     event.preventDefault(); if (busy) return; busy = true; submit.disabled = cancel.disabled = true; message.textContent = '';
-    try { await api('/saved-schedules', { method: 'POST', body: JSON.stringify({ meeting_id: meeting.id, name: form.elements.name.value.trim(), slots }) }); dialog.close(); onSaved(); }
+    try { await api('/saved-schedules', { method: 'POST', body: JSON.stringify({ meeting_id: meeting.id, name: form.elements.name.value.trim(), slots, allow_fixed: true }) }); dialog.close(); onSaved(); }
     catch (error) { message.textContent = error.message; message.classList.add('error'); }
     finally { busy = false; submit.disabled = cancel.disabled = false; }
   };
@@ -28,7 +28,7 @@ export function saveScheduleDialog(meeting, slots, api, onSaved) {
 }
 
 export function loadScheduleDialog(meeting, current, blocked, api, onApply) {
-  const dialog = createDialog(`<form><h2 id="load-schedule-heading">저장한 일정 불러오기</h2><div class="field"><label for="saved-schedule">저장한 일정</label><select id="saved-schedule" disabled><option>불러오는 중…</option></select></div><p id="saved-schedule-preview" class="helper"></p><p class="helper">같은 날짜와 겹치는 시간만 바꾸고 고정 일정은 제외해요.</p><p class="inline-status" role="status"></p><div class="form-actions"><button class="quiet-button" type="button" id="remove-schedule" disabled>저장한 일정 삭제</button><button class="quiet-button" type="button" id="cancel-load-schedule">취소</button><button class="button" type="submit" disabled>불러오기</button></div></form>`);
+  const dialog = createDialog(`<form><h2 id="load-schedule-heading">저장한 일정 불러오기</h2><div class="field"><label for="saved-schedule">저장한 일정</label><select id="saved-schedule" disabled><option>불러오는 중…</option></select></div><p id="saved-schedule-preview" class="helper"></p><p class="helper">같은 날짜와 겹치는 시간의 선택을 그대로 불러와요.</p><p class="inline-status" role="status"></p><div class="form-actions"><button class="quiet-button" type="button" id="remove-schedule" disabled>저장한 일정 삭제</button><button class="quiet-button" type="button" id="cancel-load-schedule">취소</button><button class="button" type="submit" disabled>불러오기</button></div></form>`);
   const select = dialog.querySelector('select'), submit = dialog.querySelector('[type=submit]'), remove = dialog.querySelector('#remove-schedule'), cancel = dialog.querySelector('#cancel-load-schedule'), message = dialog.querySelector('[role=status]'), preview = dialog.querySelector('#saved-schedule-preview');
   let schedules = [], busy = false;
   const chosen = () => schedules.find(item => item.id === select.value);

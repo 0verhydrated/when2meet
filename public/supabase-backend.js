@@ -1,8 +1,13 @@
+import { createSupabaseRecovery } from './supabase-recovery.js';
 import { createClient } from '@supabase/supabase-js';
 
 const client = createClient(__SUPABASE_URL__, __SUPABASE_KEY__, { auth: { detectSessionInUrl: false, flowType: 'pkce' } });
+const recovery = createSupabaseRecovery(client);
 export async function requestApi(path, options = {}) {
   const payload = options.body ? JSON.parse(options.body) : {};
+  if (path === '/auth/forgot-password') return recovery.request(payload.email, new URL('./?view=app&recovery=1', import.meta.url).href);
+  if (path === '/auth/recovery') return recovery.authorize(payload.code);
+  if (path === '/auth/reset-password') return recovery.reset(payload.password);
   if (path === '/auth/register') {
     const { data, error } = await client.auth.signUp({ email: payload.email.trim(), password: payload.password, options: { data: { name: payload.name.trim() } } });
     if (error) throw new Error(error.message);

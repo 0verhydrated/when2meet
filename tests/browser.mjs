@@ -50,9 +50,12 @@ try {
   await alice.click('#copy-link');
   await alice.waitForFunction(() => document.querySelector('#copy-status').textContent.includes('복사'));
   assert.match(await alice.$eval('#copy-status', element => element.textContent), /복사/);
-  assert.equal(await alice.$$eval('#schedule-grid .slot[aria-disabled="true"]', elements => elements.length), 2);
-  const blocked = await alice.$('#schedule-grid .slot[aria-disabled="true"]'); await blocked.click();
-  assert.equal(await blocked.evaluate(element => element.getAttribute('aria-pressed')), 'false');
+  assert.equal(await alice.$$eval('#schedule-grid .slot[aria-disabled="true"]', elements => elements.length), 0);
+  assert.equal(await alice.$$eval('#schedule-grid .fixed-time', elements => elements.length), 2);
+  await alice.click(`#schedule-grid [data-slot="${tomorrow}|540"]`); await saved(alice);
+  await alice.reload({ waitUntil: 'networkidle0' }); await loaded(alice, '#undo-response');
+  assert.equal(await alice.$eval(`#schedule-grid [data-slot="${tomorrow}|540"]`, element => element.getAttribute('aria-pressed')), 'true');
+  await alice.click(`#schedule-grid [data-slot="${tomorrow}|540"]`); await saved(alice);
   await alice.click('#select-all'); assert.equal(await alice.$$eval('#schedule-grid .slot[aria-pressed="true"]', elements => elements.length), 4);
   await alice.focus(`#schedule-grid [data-slot="${tomorrow}|600"]`); await alice.keyboard.press('Space');
   assert.equal(await alice.$eval(`#schedule-grid [data-slot="${tomorrow}|600"]`, element => element.getAttribute('aria-pressed')), 'false');
@@ -88,7 +91,7 @@ try {
   await navigate(bob, origin + '/app?tab=fixed'); await loaded(bob, '#fixed-form');
   await bob.type('#fixed-name', '나의 고정 회의'); await bob.select('#fixed-day', weekday); await bob.select('#fixed-start', '600'); await bob.select('#fixed-end', '660'); await bob.click('#fixed-form button'); await loaded(bob, '[data-delete]');
   await navigate(bob, link); await loaded(bob, '#undo-response');
-  assert.equal(await bob.$$eval('#schedule-grid .slot[aria-disabled="true"]', elements => elements.length), 2);
+  assert.equal(await bob.$$eval('#schedule-grid .fixed-time', elements => elements.length), 2);
   assert.equal(await bob.$$eval('#schedule-grid .slot[aria-pressed="true"]', elements => elements.length), 4);
   await alice.click('#refresh-results'); await alice.waitForFunction(() => document.querySelector('#overview-summary').textContent.includes('2명의 저장된 응답'));
   assert.equal(await alice.evaluate(() => document.activeElement.id), 'refresh-results');
@@ -111,9 +114,9 @@ try {
   assert.equal(await alice.$$eval('#schedule-grid .slot-col', elements => elements.length), 14);
   await alice.$eval('#schedule-grid', element => element.scrollIntoView({ block: 'center' }));
   await drag(alice, cell(day(2), 660), cell(day(0), 540));
-  assert.equal(await alice.$$eval('#schedule-grid .slot[aria-pressed="true"]', elements => elements.length), 13);
+  assert.equal(await alice.$$eval('#schedule-grid .slot[aria-pressed="true"]', elements => elements.length), 15);
   assert.equal(await alice.$eval(cell(day(1), 600), element => element.getAttribute('aria-pressed')), 'true');
-  assert.equal(await alice.$eval(cell(day(0), 540), element => element.getAttribute('aria-pressed')), 'false');
+  assert.equal(await alice.$eval(cell(day(0), 540), element => element.getAttribute('aria-pressed')), 'true');
   await drag(alice, cell(day(2), 660), cell(day(0), 540));
   assert.equal(await alice.$$eval('#schedule-grid .slot[aria-pressed="true"]', elements => elements.length), 0);
   const start = await point(alice, cell(day(0), 600)); const far = await point(alice, cell(day(3), 690)); const near = await point(alice, cell(day(1), 630));
@@ -151,6 +154,6 @@ try {
   await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   assert.equal(await bob.$$eval('#schedule-grid .slot[aria-pressed="true"]', elements => elements.length), 6);
   assert.deepEqual(failures, []);
-  const result = { passed: true, signup: 'standalone email/password registration without email verification', link, checks: ['no duration input', 'fragmentary promotional slogans removed', 'profile registration', 'fixed schedule persistence', 'working generated participation URL', 'clipboard action', 'locked excluded slots', 'keyboard Space and arrows', 'visible focus', 'two isolated participants', 'private schedule details hidden', 'response persistence', 'live fixed-schedule changes reflected in aggregate', 'mobile overflow', 'unknown meeting error', 'all 14 dates visible in same grid', 'reverse rectangular paint and erase', 'rectangle shrink restores outside selection', 'painted selection persists', 'mobile touch rectangle painting', 'keyboard moves across weeks', 'sticky mobile time axis', 'edge auto-scroll', 'pointer cancellation restores selection'], browserErrors: failures };
+  const result = { passed: true, signup: 'standalone email/password registration without email verification', link, checks: ['no duration input', 'fragmentary promotional slogans removed', 'profile registration', 'fixed schedule persistence', 'working generated participation URL', 'clipboard action', 'fixed-time overrides persist', 'keyboard Space and arrows', 'visible focus', 'two isolated participants', 'private schedule details hidden', 'response persistence', 'live fixed-schedule changes reflected in aggregate', 'mobile overflow', 'unknown meeting error', 'all 14 dates visible in same grid', 'reverse rectangular paint and erase', 'rectangle shrink restores outside selection', 'painted selection persists', 'mobile touch rectangle painting', 'keyboard moves across weeks', 'sticky mobile time axis', 'edge auto-scroll', 'pointer cancellation restores selection'], browserErrors: failures };
   await writeFile(new URL('browser-results.json', output), JSON.stringify(result, null, 2)); console.log(JSON.stringify(result, null, 2));
 } finally { await browser.close(); }

@@ -1,3 +1,4 @@
+import { sendRecoveryEmail as defaultRecoveryEmail, recoveryMailConfigured } from './recovery-mail.mjs';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -32,7 +33,7 @@ function attempt(DB, key, maximum) {
   const row = DB.sqlite.prepare('INSERT INTO auth_limits (key, attempts, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN auth_limits.expires_at <= ? THEN 1 ELSE auth_limits.attempts + 1 END, expires_at = CASE WHEN auth_limits.expires_at <= ? THEN excluded.expires_at ELSE auth_limits.expires_at END RETURNING attempts').get(digest(key), now + window, now, now);
   if (row.attempts > maximum) throw Object.assign(new Error('시도 횟수가 많습니다. 15분 후 다시 시도해 주세요.'), { status: 429 });
 }
-export async function handleAuth(request, DB, address = 'local') {
+export async function handleAuth(request, DB, address = 'local', sendRecoveryEmail = defaultRecoveryEmail) {
   const path = new URL(request.url).pathname;
   if (request.method !== 'POST') return authJson({ error: 'POST 요청을 사용해 주세요.' }, 405, { Allow: 'POST' });
   if (request.headers.get('origin') !== new URL(request.url).origin || request.headers.get('sec-fetch-site') === 'cross-site') return authJson({ error: '같은 사이트에서 다시 시도해 주세요.' }, 403);
@@ -44,7 +45,7 @@ export async function handleAuth(request, DB, address = 'local') {
       if (token) DB.sqlite.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(digest(token));
       return authJson({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, '', 0) });
     }
-    if (!['/api/auth/register', '/api/auth/login'].includes(path)) return authJson({ error: '요청한 기능을 찾을 수 없어요.' }, 404);
+    if (!['/api/auth/register', '/api/auth/login', '/api/auth/forgot-password', '/api/auth/recovery', '/api/auth/reset-password'].includes(path)) return authJson({ error: '요청한 기능을 찾을 수 없어요.' }, 404);
     attempt(DB, 'address:' + address, 200);
     if (!request.headers.get('content-type')?.startsWith('application/json')) return authJson({ error: '요청 형식을 확인해 주세요.' }, 415);
     const raw = await request.text();
@@ -52,7 +53,38 @@ export async function handleAuth(request, DB, address = 'local') {
     let data;
     try { data = JSON.parse(raw); } catch { return authJson({ error: '입력 내용을 확인해 주세요.' }, 400); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return authJson({ error: '입력 내용을 확인해 주세요.' }, 400);
+    if (path === '/api/auth/recovery' || path === '/api/auth/reset-password') {
+      attempt(DB, 'recovery-address:' + address, 30);
+      const token = typeof data.token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.token) ? data.token : '';
+      const record = token && DB.sqlite.prepare('SELECT user_id FROM auth_password_resets WHERE token_hash=? AND expires_at>?').get(digest(token), Date.now());
+      if (!record) return authJson({ error: '재설정 링크가 만료됐거나 이미 사용됐어요. 새 링크를 요청해 주세요.' }, 400);
+      if (path === '/api/auth/recovery') return authJson({ ok: true });
+      if (typeof data.password !== 'string' || data.password.length < 8 || data.password.length > 128) return authJson({ error: '비밀번호는 8~128자로 입력해 주세요.' }, 400);
+      const salt = randomBytes(16).toString('hex'), key = await passwordKey(data.password, salt);
+      DB.sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const consumed = DB.sqlite.prepare('DELETE FROM auth_password_resets WHERE token_hash=? AND expires_at>? RETURNING user_id').get(digest(token), Date.now());
+        if (!consumed) throw Object.assign(new Error('재설정 링크가 만료됐거나 이미 사용됐어요. 새 링크를 요청해 주세요.'), { status: 400 });
+        DB.sqlite.prepare('UPDATE auth_accounts SET password_hash=? WHERE user_id=?').run(`scrypt$${salt}$${key.toString('hex')}`, consumed.user_id);
+        DB.sqlite.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(consumed.user_id);
+        DB.sqlite.exec('COMMIT');
+      } catch (error) { DB.sqlite.exec('ROLLBACK'); throw error; }
+      return authJson({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, '', 0) });
+    }
     const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    if (path === '/api/auth/forgot-password') {
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return authJson({ error: '이메일 형식을 확인해 주세요.' }, 400);
+      if (sendRecoveryEmail === defaultRecoveryEmail && !recoveryMailConfigured()) return authJson({ error: '비밀번호 재설정 메일 서비스가 아직 연결되지 않았어요. 운영자에게 문의해 주세요.' }, 503);
+      attempt(DB, 'recovery-email:' + email, 3);
+      const account = DB.sqlite.prepare('SELECT user_id FROM auth_accounts WHERE email=?').get(email);
+      if (account) {
+        const token = randomBytes(32).toString('base64url');
+        DB.sqlite.prepare('INSERT INTO auth_password_resets (token_hash,user_id,expires_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,expires_at=excluded.expires_at').run(digest(token),account.user_id,Date.now()+1800000);
+        try { await sendRecoveryEmail({ to: email, url: new URL('/app?recovery=1#reset_token=' + token, request.url).href }); }
+        catch { DB.sqlite.prepare('DELETE FROM auth_password_resets WHERE token_hash=?').run(digest(token)); console.error('Password recovery email delivery failed'); }
+      }
+      return authJson({ ok: true });
+    }
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof data.password !== 'string' || data.password.length < 8 || data.password.length > 128) return authJson({ error: '이메일 형식과 비밀번호를 확인해 주세요. 비밀번호는 8~128자여야 합니다.' }, 400);
     attempt(DB, 'account:' + email, 20);
     let userId;

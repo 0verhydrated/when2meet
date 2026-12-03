@@ -8,7 +8,7 @@ const filename = title => (title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slic
 
 function modelFor(data) {
   if (!data.participants.every(person => Array.isArray(person.slots))) throw new Error('결과를 새로고침한 뒤 다시 내려받아 주세요.');
-  return buildOverviewModel(data.meeting, data.participants);
+  return buildOverviewModel(data.meeting, data.participants, data.mine);
 }
 export function buildWorkbookSheets(data, filter = 'all') {
   const model = modelFor(data), count = model.dates.length + 1;

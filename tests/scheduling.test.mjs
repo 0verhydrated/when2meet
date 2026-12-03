@@ -43,8 +43,17 @@ test('Participant availability uses current fixed schedules, preserves duplicate
     { name: '민준', user_id: 'private-one', email: 'private@example.com', slots_json: JSON.stringify(['2026-11-23|540', '2026-11-23|570', '2026-11-23|570', '2026-11-24|540']), fixed_json: JSON.stringify([{ name: '개인 상담', weekday: 0, start: 570, end: 600 }]) },
     { name: '민준', user_id: 'private-two', slots_json: '[]', fixed_json: '[]' },
   ]);
-  assert.deepEqual(result.participants, [{ name: '민준', slots: ['2026-11-23|540'] }, { name: '민준', slots: [] }]);
+  assert.deepEqual(result.participants, [{ name: '민준', slots: ['2026-11-23|540'] }]);
   assert.equal(JSON.stringify(result).includes('개인 상담'), false);
   assert.equal(JSON.stringify(result).includes('private'), false);
   for (const slot of meetingSlots(meeting)) assert.equal(result.counts[slot], result.participants.filter(person => person.slots.includes(slot)).length);
+});
+
+test('Explicit fixed overrides count while empty or fully excluded responses do not participate', () => {
+ const slot='2026-11-23|570';
+ const row={name:'나',slots_json:JSON.stringify([slot]),fixed_json:JSON.stringify([{weekday:0,start:570,end:600}])};
+ assert.equal(summarize(meeting,[row]).total,0);
+ const result=summarize(meeting,[{...row,fixed_overrides_json:JSON.stringify([slot])},{name:'빈 응답',slots_json:'[]',fixed_json:'[]'}]);
+ assert.equal(result.total,1);assert.equal(result.counts[slot],1);
+ assert.deepEqual(result.participants,[{name:'나',slots:[slot]}]);
 });

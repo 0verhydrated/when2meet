@@ -1,7 +1,7 @@
 const same = (first, second) => first.size === second.size && [...first].every(slot => second.has(slot));
 
 export async function persistResponse(api, path, slots, version) {
-  try { return await api(path + '/response', { method: 'PUT', body: JSON.stringify({ slots, version }) }); }
+  try { return await api(path + '/response', { method: 'PUT', body: JSON.stringify({ slots, version, allow_fixed: true }) }); }
   catch (error) {
     // A lost reply can follow a successful write. Read before retrying or reporting a conflict.
     try {
