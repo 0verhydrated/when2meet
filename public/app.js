@@ -1,4 +1,5 @@
 import './demo.js';
+import { mountMeetingView, mountViewSetting } from './meeting-view.js';
 import { saveScheduleDialog, loadScheduleDialog } from './saved-schedules.js';
 import { exportMeetingResult } from './result-export.js';
 import { openMeetingDeletion } from './meeting-deletion.js';
@@ -43,13 +44,17 @@ function status(message, error = false, selector = '#form-status') {
   if (element) { element.textContent = message; element.classList.toggle('error', error); }
 }
 function appTop(title, description, action = '') { return `<div class="app-top"><div><h1 id="app-heading" tabindex="-1">${escape(title)}</h1><p>${escape(description)}</p></div>${action}</div>`; }
-function appTabs(tab) { return `<nav class="app-tabs" aria-label="일정 메뉴"><a href="/app" ${tab === 'meetings' ? 'aria-current="page"' : ''}>내 약속</a><a href="/app?tab=fixed" ${tab === 'fixed' ? 'aria-current="page"' : ''}>내 고정 일정</a><a href="/app?tab=account" ${tab === 'account' ? 'aria-current="page"' : ''}>내 계정</a></nav>`; }
+function appTabs(tab) { return `<nav class="app-tabs" aria-label="일정 메뉴"><a href="/app" ${tab === 'meetings' ? 'aria-current="page"' : ''}>내 약속</a><a href="/app?tab=fixed" ${tab === 'fixed' ? 'aria-current="page"' : ''}>내 고정 일정</a><a href="/app?tab=account" ${tab === 'account' ? 'aria-current="page"' : ''}>내 계정</a><a href="/app?tab=settings" ${tab === 'settings' ? 'aria-current="page"' : ''}>설정</a></nav>`; }
 function errorView(error) { renderPage( appTop('불러오지 못했어요', error.message) + '<div class="error-panel"><p>연결 상태와 링크 주소를 확인한 뒤 다시 시도해 주세요.</p><div class="form-actions"><button class="button" type="button" id="retry">다시 시도</button><a class="quiet-button" href="/app">내 약속으로</a></div></div>'); document.querySelector('#retry').onclick = () => location.reload(); }
 function authView() {
   const requested = new URL(params.get('return_to') || location.pathname + location.search, location.origin);
   const returnTo = requested.origin === location.origin && (requested.pathname === new URL('.', import.meta.url).pathname || requested.pathname === '/app' || /^\/m\/[a-f0-9]{32}$/.test(requested.pathname)) ? pageUrl(requested.pathname + requested.search) : pageUrl('/app');
   const signup = params.has('signup');
   renderAuth(appContent, { signup, loginUrl: pageUrl('/app?return_to=' + encodeURIComponent(returnTo)), signupUrl: pageUrl('/app?signup=1&return_to=' + encodeURIComponent(returnTo)), homeUrl: pageUrl('/'), resetUrl: pageUrl('/app?auth=forgot'), notice: params.get('reset') === 'done' ? '비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.' : '', unavailable: me.auth_mode === 'password' ? '' : '자체 회원가입 서버가 연결되지 않았습니다. 현재는 계정을 만들 수 없습니다.', onSubmit: async values => { await api('/auth/' + (signup ? 'register' : 'login'), { method: 'POST', body: JSON.stringify(values) }); location.href = returnTo; } });
+}
+function settingsView() {
+  renderPage(appTop('설정', '시간표를 보는 방식을 선택해 주세요.') + appTabs('settings') + '<div class="form-panel" id="view-setting"></div>');
+  mountViewSetting(document.querySelector('#view-setting'));
 }
 function profileView(editing = false) {
   renderPage( (editing ? appTop('내 계정', '참여자에게 표시될 이름을 관리해요.') + appTabs('account') : '') + `<div class="${editing ? 'form-panel' : 'auth-panel'}">${editing ? '' : '<h1 id="app-heading">어떤 이름으로 만날까요?</h1><p>약속에 표시할 이름을 등록하면 회원가입이 완료돼요.</p>'}<form id="profile-form"><div class="field"><label for="profile-name">이름</label><input id="profile-name" name="name" autocomplete="nickname" maxlength="30" required value="${escape(me.user?.name || '')}"></div><p id="form-status" class="inline-status" role="status"></p><div class="form-actions"><button class="button" type="submit">${editing ? '이름 저장' : '가입하고 시작하기'}</button>${editing ? '<button class="quiet-button" type="button" id="logout">로그아웃</button>' : ''}</div></form></div>`);
@@ -137,7 +142,7 @@ async function renderMeeting() {
   selected = new Set((savedMeeting.mine?.slots || []).filter(slot => !blockedBy(slot)));
   fixedSelections = new Set(me.features?.fixed_overrides ? [...selected].filter(fixedBy) : []);
   const shareUrl = new URL(pageUrl('/m/' + meetingId), location.origin).href;
-  renderPage( '<a class="back-link" href="/app">내 약속으로 돌아가기</a>' + appTop(meeting.title, `${dateLabel(meeting.start_date)} ~ ${dateLabel(meeting.end_date)}`) + `<div class="share-panel"><div class="share-controls"><span class="share-label">공유 링크</span>${savedMeeting.can_delete ? '<button class="quiet-button delete-meeting" id="delete-meeting" type="button">약속 삭제</button>' : ''}<button class="copy-link-button" id="copy-link" type="button" aria-label="공유 링크 복사" title="공유 링크 복사"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div><label class="sr-only" for="share-link">참여 링크</label><input id="share-link" class="share-url" readonly hidden value="${escape(shareUrl)}"><p class="helper" id="copy-status" role="status" hidden></p></div><div class="vote-layout"><section aria-labelledby="vote-heading"><div class="vote-toolbar"><h2 id="vote-heading">가능한 시간을 선택해 주세요</h2><button class="quiet-button" type="button" id="select-all">고정 일정 제외 모두 선택</button><button class="quiet-button" type="button" id="clear-all">선택 해제</button></div><div class="paint-options"><button class="button secondary" id="paint-toggle" type="button" aria-pressed="false">드래그로 칠하기</button></div><div class="schedule-scroll" tabindex="0" role="region" aria-label="시간표 스크롤"><div class="schedule-grid" id="schedule-grid"></div></div><div class="response-actions"><button class="quiet-button" type="button" id="save-schedule">일정 저장</button><button class="quiet-button" type="button" id="load-schedule">불러오기</button><button class="quiet-button" id="undo-response" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>되돌리기</button><button class="quiet-button" id="retry-response" type="button" hidden>다시 저장</button><button class="quiet-button" id="reload-response" type="button" hidden>저장된 응답 불러오기</button></div><p id="library-status" class="inline-status" role="status" hidden></p><p id="form-status" class="inline-status" role="status"></p></section><aside class="results-panel" id="results" aria-labelledby="overview-heading"></aside></div>`);
+  renderPage( '<a class="back-link" href="/app">내 약속으로 돌아가기</a>' + appTop(meeting.title, `${dateLabel(meeting.start_date)} ~ ${dateLabel(meeting.end_date)}`) + `<div class="share-panel"><div class="share-controls"><span class="share-label">공유 링크</span>${savedMeeting.can_delete ? '<button class="quiet-button delete-meeting" id="delete-meeting" type="button">약속 삭제</button>' : ''}<button class="copy-link-button" id="copy-link" type="button" aria-label="공유 링크 복사" title="공유 링크 복사"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div><label class="sr-only" for="share-link">참여 링크</label><input id="share-link" class="share-url" readonly hidden value="${escape(shareUrl)}"><p class="helper" id="copy-status" role="status" hidden></p></div><div class="vote-layout"><section id="selection-panel" aria-labelledby="vote-heading"><div class="vote-toolbar"><h2 id="vote-heading">가능한 시간을 선택해 주세요</h2><button class="quiet-button" type="button" id="select-all">고정 일정 제외 모두 선택</button><button class="quiet-button" type="button" id="clear-all">선택 해제</button></div><div class="paint-options"><button class="button secondary" id="paint-toggle" type="button" aria-pressed="false">드래그로 칠하기</button></div><div class="schedule-scroll" tabindex="0" role="region" aria-label="시간표 스크롤"><div class="schedule-grid" id="schedule-grid"></div></div><div class="response-actions"><button class="quiet-button" type="button" id="save-schedule">일정 저장</button><button class="quiet-button" type="button" id="load-schedule">불러오기</button><button class="quiet-button" id="undo-response" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>되돌리기</button><button class="quiet-button" id="retry-response" type="button" hidden>다시 저장</button><button class="quiet-button" id="reload-response" type="button" hidden>저장된 응답 불러오기</button></div><p id="library-status" class="inline-status" role="status" hidden></p><p id="form-status" class="inline-status" role="status"></p></section><aside class="results-panel" id="results" aria-labelledby="overview-heading"></aside></div>`);
   const deletionTarget = { ...meeting, has_delete_password: savedMeeting.has_delete_password };
   const deleteButton = document.querySelector('#delete-meeting');
   if (deleteButton) deleteButton.onclick = () => openMeetingDeletion(deletionTarget, async (path, options) => {
@@ -177,6 +182,7 @@ async function renderMeeting() {
     },
   });
   drawGrid(); drawResults();
+  mountMeetingView(appContent, meeting, () => schedulePainter?.finish(false));
 }
 function changeResponse(slots) {
   if (me.features?.fixed_overrides) for (const slot of slots) if (fixedBy(slot)) fixedSelections.add(slot);
@@ -313,7 +319,7 @@ async function boot() {
     if (!isApp) return;
     if (!me.authenticated) { authView(); return; }
     if (!me.user) { profileView(); return; }
-    if (meetingId) await renderMeeting(); else if (params.get('tab') === 'fixed') fixedView(); else if (params.get('tab') === 'account') profileView(true); else if (params.has('new')) renderCreate(); else await renderMeetings();
+    if (meetingId) await renderMeeting(); else if (params.get('tab') === 'fixed') fixedView(); else if (params.get('tab') === 'account') profileView(true); else if (params.get('tab') === 'settings') settingsView(); else if (params.has('new')) renderCreate(); else await renderMeetings();
   } catch (error) { if (isApp) errorView(error); }
 }
 boot();
