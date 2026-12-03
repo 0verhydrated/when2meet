@@ -15,7 +15,7 @@ test('The chosen person sees all dates at once, with escaped names and correct m
   const model = buildOverviewModel(meeting, people);
   const cells = model.slots.map(slot => overviewCell(model, slot, model.people[0].key));
   assert.equal(model.dates.length, 3);
-  assert.equal(cells.filter(cell => cell.text === '✓').length, 2);
+  assert.equal(cells.filter(cell => cell.count === 1 && cell.text === '').length, 2);
   assert.equal(cells.filter(cell => cell.text === '—').length, 4);
   assert.equal(model.people.length, 1);
   const html = overviewTooltipMarkup(model, '2026-11-24|1410');
