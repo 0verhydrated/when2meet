@@ -32,3 +32,21 @@ test('Fixed-time choices persist per meeting, preserve privacy, and empty rows r
   result=(await call(path)).body;assert.equal(result.total,0);assert.deepEqual(result.participants,[]);assert.ok(result.mine);
  }finally{DB.sqlite.close();}
 });
+
+test('62-day meetings save every half-hour and reject a 63rd day', async () => {
+ const DB=openDatabase();
+ const call=async(path,method='GET',data)=>{const res=await handle(new Request('https://when2meet.example/api'+path,{method,headers:{Origin:'https://when2meet.example','Content-Type':'application/json','oai-authenticated-user-id':'range-user'},...(data?{body:JSON.stringify(data)}:{})}),{DB});return {status:res.status,body:await res.json()};};
+ try {
+  await call('/profile','POST',{name:'기간 검증'});
+  const first=new Date(Date.now()+86400000).toISOString().slice(0,10),offset=d=>new Date(Date.parse(first)+d*86400000).toISOString().slice(0,10);
+  const draft={title:'62일 약속',start_date:first,end_date:offset(61),start_hour:0,end_hour:24,delete_password:'test-delete-password'};
+  assert.equal((await call('/meetings','POST',{...draft,end_date:offset(62)})).status,400);
+  const created=await call('/meetings','POST',draft);assert.equal(created.status,201);
+  const slots=Array.from({length:62},(_,d)=>Array.from({length:48},(_,i)=>offset(d)+'|'+i*30)).flat();
+  assert.ok(JSON.stringify({slots}).length>50000);
+  assert.equal((await call('/meetings/'+created.body.id+'/response','PUT',{version:0,slots,allow_fixed:true})).status,200);
+  const result=(await call('/meetings/'+created.body.id)).body;
+  assert.equal(Object.keys(result.counts).length,2976);assert.equal(result.counts[offset(61)+'|1410'],1);
+  assert.equal((await call('/saved-schedules','POST',{meeting_id:created.body.id,name:'두 달',slots,allow_fixed:true})).status,201);
+ }finally{DB.sqlite.close();}
+});

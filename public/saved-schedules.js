@@ -1,3 +1,4 @@
+import { formatDate } from './dates.js';
 import { createDialog } from './dialog.js';
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const time = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
@@ -14,7 +15,7 @@ export function applySavedSchedule(current, saved, meeting, blocked = () => fals
 }
 
 export function saveScheduleDialog(meeting, slots, api, onSaved) {
-  const dialog = createDialog(`<form><h2 id="save-schedule-heading">일정 저장</h2><div class="field"><label for="saved-name">일정 이름</label><input id="saved-name" name="name" required maxlength="60" value="${escape([...meeting.title].slice(0, 60).join(''))}" autofocus></div><p class="helper">${meeting.start_date} ~ ${meeting.end_date} / ${time(meeting.start_hour * 60)} ~ ${time(meeting.end_hour * 60)}</p><p class="inline-status" role="status"></p><div class="form-actions"><button class="quiet-button" type="button" id="cancel-save-schedule">취소</button><button class="button" type="submit">저장</button></div></form>`);
+  const dialog = createDialog(`<form><h2 id="save-schedule-heading">일정 저장</h2><div class="field"><label for="saved-name">일정 이름</label><input id="saved-name" name="name" required maxlength="60" value="${escape([...meeting.title].slice(0, 60).join(''))}" autofocus></div><p class="helper">${formatDate(meeting.start_date)} ~ ${formatDate(meeting.end_date)} / ${time(meeting.start_hour * 60)} ~ ${time(meeting.end_hour * 60)}</p><p class="inline-status" role="status"></p><div class="form-actions"><button class="quiet-button" type="button" id="cancel-save-schedule">취소</button><button class="button" type="submit">저장</button></div></form>`);
   const form = dialog.querySelector('form'), message = dialog.querySelector('[role=status]'), submit = dialog.querySelector('[type=submit]'), cancel = dialog.querySelector('#cancel-save-schedule');
   let busy = false;
   cancel.onclick = () => dialog.close(); dialog.oncancel = event => { if (busy) event.preventDefault(); };
@@ -35,14 +36,14 @@ export function loadScheduleDialog(meeting, current, blocked, api, onApply) {
   const update = () => {
     const item = chosen(), overlap = item && applySavedSchedule(current(), item, meeting, blocked).overlaps;
     submit.disabled = busy || !overlap; remove.disabled = busy || !item;
-    preview.textContent = item ? `${item.start_date} ~ ${item.end_date} / ${time(item.start_hour * 60)} ~ ${time(item.end_hour * 60)}${overlap ? '' : ' — 이 약속과 겹치는 날짜·시간이 없어요.'}` : '아직 저장한 일정이 없어요.';
+    preview.textContent = item ? `${formatDate(item.start_date)} ~ ${formatDate(item.end_date)} / ${time(item.start_hour * 60)} ~ ${time(item.end_hour * 60)}${overlap ? '' : ' — 이 약속과 겹치는 날짜·시간이 없어요.'}` : '아직 저장한 일정이 없어요.';
   };
   const refresh = async () => {
     const previous = select.value;
     const result = await api('/saved-schedules');
     if (!dialog.isConnected) return;
     schedules = result.schedules;
-    select.innerHTML = schedules.length ? schedules.map(item => `<option value="${item.id}">${escape(item.name)} (${item.start_date} ~ ${item.end_date})</option>`).join('') : '<option value="">저장한 일정이 없어요</option>';
+    select.innerHTML = schedules.length ? schedules.map(item => `<option value="${item.id}">${escape(item.name)} (${formatDate(item.start_date)} ~ ${formatDate(item.end_date)})</option>`).join('') : '<option value="">저장한 일정이 없어요</option>';
     if (schedules.some(item => item.id === previous)) select.value = previous;
     select.disabled = !schedules.length; update();
   };

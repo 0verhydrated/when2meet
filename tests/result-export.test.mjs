@@ -26,7 +26,7 @@ test('XLSX contains typed counts, dates and midnight intervals, duplicate names 
   assert.equal(workbook.workbook.sheets.sheet.length, 2);
   const main = parser.parse(strFromU8(zip['xl/worksheets/sheet1.xml']));
   assert.ok(main.worksheet.sheetViews.sheetView.pane);
-  assert.match(strFromU8(zip['xl/styles.xml']), /yyyy-mm-dd/);
+  assert.match(strFromU8(zip['xl/styles.xml']), /yyyy\/mm\/dd/);
 });
 
 test('An empty meeting exports zero counts without claiming unanimity', () => {

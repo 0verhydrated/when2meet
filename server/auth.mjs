@@ -19,7 +19,7 @@ function sessionCookie(request, token, maxAge = lifetime) {
 export function sessionUser(request, DB) {
   const token = cookieToken(request);
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  return DB.sqlite.prepare('SELECT u.id, u.email FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?').get(digest(token), Date.now()) || null;
+  return DB.sqlite.prepare('SELECT u.id, u.email, NOT EXISTS (SELECT 1 FROM auth_accounts a WHERE a.user_id=u.id) AS guest FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?').get(digest(token), Date.now()) || null;
 }
 async function passwordKey(password, salt) {
   if (hashing >= 2) throw Object.assign(new Error('요청이 많습니다. 잠시 후 다시 시도해 주세요.'), { status: 429 });
@@ -45,7 +45,7 @@ export async function handleAuth(request, DB, address = 'local', sendRecoveryEma
       if (token) DB.sqlite.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(digest(token));
       return authJson({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, '', 0) });
     }
-    if (!['/api/auth/register', '/api/auth/login', '/api/auth/forgot-password', '/api/auth/recovery', '/api/auth/reset-password'].includes(path)) return authJson({ error: '요청한 기능을 찾을 수 없어요.' }, 404);
+    if (!['/api/auth/register', '/api/auth/login', '/api/auth/guest', '/api/auth/forgot-password', '/api/auth/recovery', '/api/auth/reset-password'].includes(path)) return authJson({ error: '요청한 기능을 찾을 수 없어요.' }, 404);
     attempt(DB, 'address:' + address, 200);
     if (!request.headers.get('content-type')?.startsWith('application/json')) return authJson({ error: '요청 형식을 확인해 주세요.' }, 415);
     const raw = await request.text();
@@ -53,6 +53,20 @@ export async function handleAuth(request, DB, address = 'local', sendRecoveryEma
     let data;
     try { data = JSON.parse(raw); } catch { return authJson({ error: '입력 내용을 확인해 주세요.' }, 400); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) return authJson({ error: '입력 내용을 확인해 주세요.' }, 400);
+    if (path === '/api/auth/guest') {
+      if (sessionUser(request, DB)) return authJson({ error: '이미 로그인되어 있어요. 현재 계정으로 참여해 주세요.' }, 409);
+      attempt(DB, 'guest-address:' + address, 12);
+      const name = typeof data.name === 'string' ? data.name.trim() : '';
+      if (!name || name.length > 30) return authJson({ error: '닉네임을 30자 이내로 입력해 주세요.' }, 400);
+      const id = randomUUID(), token = randomBytes(32).toString('base64url');
+      DB.sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        DB.sqlite.prepare("INSERT INTO users(id,name,email) VALUES(?,?,'')").run(id,name);
+        DB.sqlite.prepare('INSERT INTO auth_sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run(digest(token),id,Date.now()+lifetime*1000);
+        DB.sqlite.exec('COMMIT');
+      } catch(error) { DB.sqlite.exec('ROLLBACK'); throw error; }
+      return authJson({ ok: true },201,{'Set-Cookie':sessionCookie(request,token)});
+    }
     if (path === '/api/auth/recovery' || path === '/api/auth/reset-password') {
       attempt(DB, 'recovery-address:' + address, 30);
       const token = typeof data.token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.token) ? data.token : '';

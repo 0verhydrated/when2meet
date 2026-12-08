@@ -1,4 +1,4 @@
-import { createDialog } from './dialog.js';
+import { pageUrl } from './navigation.js';
 
 const preferenceKey = 'when2meet:overview-mode';
 let enabled = false;
@@ -19,7 +19,7 @@ export function mountMeetingView(root, meeting, beforeSwitch) {
   const selection = root.querySelector('#selection-panel'), results = root.querySelector('#results');
   const layout = root.querySelector('.vote-layout');
   const bar = document.createElement('div'); bar.className = 'meeting-view-bar';
-  bar.innerHTML = '<a class="quiet-button focus-back">내 약속</a><strong class="focus-title"></strong><button type="button" class="quiet-button" data-view-settings>설정</button>';
+  bar.innerHTML = '<a class="quiet-button focus-back">내 약속</a><strong class="focus-title"></strong><button type="button" class="quiet-button" data-view-settings>내 계정</button>';
   bar.querySelector('a').href = root.querySelector('.back-link').href;
   bar.querySelector('strong').textContent = meeting.title;
   bar.querySelector('strong').title = meeting.title;
@@ -57,11 +57,11 @@ export function mountMeetingView(root, meeting, beforeSwitch) {
     select(index); buttons[index].focus();
   };
   bar.querySelector('button').onclick = () => {
-    beforeSwitch();
-    const dialog = createDialog('<h2 id="view-settings-title">보기 설정</h2><div data-view-setting></div><div class="form-actions"><button type="button" class="button" data-close>닫기</button></div>');
-    mountViewSetting(dialog.querySelector('[data-view-setting]'), apply);
-    dialog.querySelector('[data-close]').onclick = () => dialog.close();
-    dialog.showModal();
+    beforeSwitch(); location.href = pageUrl('/app?tab=account');
   };
+  window.addEventListener('pageshow', () => {
+    try { enabled = localStorage.getItem(preferenceKey) === 'on'; } catch {}
+    apply();
+  });
   apply();
 }

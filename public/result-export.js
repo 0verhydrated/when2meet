@@ -1,3 +1,4 @@
+import { formatDate } from './dates.js';
 import { buildOverviewModel, overviewCell, overviewFilterLabel } from './availability-overview.js';
 
 const palette = ['#f2f5f1', '#e7f1df', '#cde3ba', '#a3cb8d', '#6f9e60', '#325f3f'];
@@ -27,7 +28,7 @@ export function buildWorkbookSheets(data, filter = 'all') {
       }),
     ]),
   ];
-  for (const dateCell of overview[2].slice(1)) dateCell.format = 'yyyy-mm-dd (ddd)';
+  for (const dateCell of overview[2].slice(1)) dateCell.format = 'yyyy/mm/dd';
   const people = [[heading('참여자'), heading('날짜'), heading('시작'), heading('종료'), heading('상태')]];
   for (const person of model.people) {
     const ranges = [];
@@ -37,7 +38,7 @@ export function buildWorkbookSheets(data, filter = 'all') {
       else ranges.push({ date, start: minute, end: minute + 30 });
     }
     if (!ranges.length) people.push([cell(person.label, { wrap: true, height: 32 }), null, null, null, cell('선택한 시간이 없어요.')]);
-    for (const range of ranges) people.push([cell(person.label, { wrap: true, height: 32 }), cell(day(range.date), { type: Date, format: 'yyyy-mm-dd (ddd)' }), cell(range.start / 1440, { type: Number, format: '[h]:mm' }), cell(range.end / 1440, { type: Number, format: '[h]:mm' }), cell('가능')]);
+    for (const range of ranges) people.push([cell(person.label, { wrap: true, height: 32 }), cell(day(range.date), { type: Date, format: 'yyyy/mm/dd' }), cell(range.start / 1440, { type: Number, format: '[h]:mm' }), cell(range.end / 1440, { type: Number, format: '[h]:mm' }), cell('가능')]);
   }
   return [
     { sheet: '전체 현황', data: overview, columns: [{ width: 21 }, ...model.dates.map(() => ({ width: 21 }))], stickyRowsCount: 3, stickyColumnsCount: 1, showGridLines: false, orientation: 'landscape' },
@@ -61,7 +62,7 @@ export async function resultImageBlob(data, filter = 'all') {
   const x0 = axis + 16;
   for (let index = 0; index < model.dates.length; index++) {
     const x = x0 + index * column + column / 2;
-    text(model.dates[index], x, top - 26, 13, 700, '#20312b', 'center');
+    text(formatDate(model.dates[index]), x, top - 26, 13, 700, '#20312b', 'center');
   }
   for (let i = 0; i <= model.minutes.length; i++) {
     const minute = i < model.minutes.length ? model.minutes[i] : model.minutes.at(-1) + 30, y = top + i * row;

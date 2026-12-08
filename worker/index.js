@@ -9,9 +9,9 @@ const check = (condition, message, status = 400) => { if (!condition) throw new 
 const text = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= limit;
 async function body(request) {
   check(request.headers.get('content-type')?.startsWith('application/json'), '요청 형식을 확인해 주세요.', 415);
-  check(Number(request.headers.get('content-length') || 0) <= 50000, '한 번에 저장할 수 있는 크기를 초과했어요.', 413);
+  check(Number(request.headers.get('content-length') || 0) <= 100000, '한 번에 저장할 수 있는 크기를 초과했어요.', 413);
   const raw = await request.text();
-  check(raw.length <= 50000, '한 번에 저장할 수 있는 크기를 초과했어요.', 413);
+  check(raw.length <= 100000, '한 번에 저장할 수 있는 크기를 초과했어요.', 413);
   try { const value = JSON.parse(raw); check(value && typeof value === 'object' && !Array.isArray(value), '요청 내용을 확인해 주세요.'); return value; }
   catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, '요청 내용을 확인해 주세요.'); }
 }
@@ -20,7 +20,7 @@ function validateMeeting(value) {
   check(text(value.title, 80), '약속 이름을 80자 이내로 입력해 주세요.');
   check(validDate(value.start_date) && validDate(value.end_date), '올바른 날짜를 선택해 주세요.');
   const difference = (Date.parse(value.end_date) - Date.parse(value.start_date)) / 86400000;
-  check(difference >= 0 && difference <= 13, '날짜는 시작일부터 최대 14일까지 선택할 수 있어요.');
+  check(difference >= 0 && difference <= 61, '날짜는 시작일부터 최대 62일까지 선택할 수 있어요.');
   const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
   check(value.start_date >= today, '오늘 이후의 날짜를 선택해 주세요.');
   check(Number.isInteger(value.start_hour) && Number.isInteger(value.end_hour) && value.start_hour >= 0 && value.end_hour <= 24 && value.start_hour < value.end_hour, '시작 시간과 종료 시간을 확인해 주세요.');
@@ -47,7 +47,7 @@ export async function handle(request, env, assets = STATIC_ASSETS) {
     }
     const identity = request.headers.get('oai-authenticated-user-id');
     const user = identity ? await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(identity).first() : null;
-    const publicUser = user ? { id: user.id, name: user.name, email: user.email } : null;
+    const publicUser = user ? { id: user.id, name: user.name, email: user.email, guest: request.headers.get('oai-authenticated-user-is-guest') === 'true' } : null;
     if (url.pathname === '/api/me' && request.method === 'GET') return json({ authenticated: Boolean(identity), auth_mode: env.AUTH_MODE || 'platform', user: publicUser, fixed: user ? JSON.parse(user.fixed_json) : [], fixed_version: user?.fixed_version || 0, features: { fixed_overrides: true } });
     check(identity, '로그인 후 이용해 주세요.', 401);
     if (url.pathname === '/api/profile' && request.method === 'POST') {

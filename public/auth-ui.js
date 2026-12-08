@@ -42,3 +42,14 @@ export async function renderRecoveryPassword(container, { api, token, code, logi
     catch (error) { message.textContent = error.message; button.disabled = false; }
   };
 }
+
+export function mountGuestEntry(container, { api, returnTo }) {
+  const panel = document.createElement('div'); panel.className = 'auth-panel guest-entry';
+  panel.innerHTML = '<h2>가입 없이 참여하기</h2><p>함께 볼 닉네임만 입력해 주세요.</p><form><div class="field"><label for="guest-name">닉네임</label><input id="guest-name" name="name" autocomplete="nickname" required maxlength="30"></div><p class="inline-status error" role="alert"></p><button class="button" type="submit">게스트로 참여</button></form><p class="helper">같은 브라우저에서 응답을 다시 수정할 수 있어요. 브라우저 데이터를 지우거나 로그아웃하면 게스트 응답에 다시 접근할 수 없어요.</p>';
+  container.prepend(panel);
+  panel.querySelector('form').onsubmit = async event => {
+    event.preventDefault(); const button = panel.querySelector('button'); if (button.disabled) return; button.disabled = true;
+    try { await api('/auth/guest', { method: 'POST', body: JSON.stringify({ name: panel.querySelector('input').value.trim() }) }); location.href = returnTo; }
+    catch (error) { panel.querySelector('[role=alert]').textContent = error.message; button.disabled = false; }
+  };
+}

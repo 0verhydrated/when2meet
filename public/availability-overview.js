@@ -1,8 +1,8 @@
+import { formatDate as dateLabel } from './dates.js';
 import { timeAxisMarkup, bindGridKeyboard } from './schedule-grid.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const timeLabel = minute => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-const dateLabel = date => new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', timeZone: 'Asia/Seoul' }).format(new Date(date + 'T00:00:00+09:00'));
 const filterLabels = { all: '전체 현황', best: '가장 많이 가능', onlyMe: '나만 안되는 시간' };
 
 export function participantColumns(participants) {

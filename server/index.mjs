@@ -8,14 +8,14 @@ import { openDatabase } from '../scripts/database.mjs';
 import { handleAuth, sessionUser, authJson } from './auth.mjs';
 
 const types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml' };
-const assets = Object.fromEntries(['index.html', 'styles.css', 'tokens.css', 'app.js', 'demo.js', 'auth-ui.js', 'backend.js', 'everytime-import.js', 'fixed-grid.js', 'schedule-grid.js', 'availability-overview.js', 'response-editor.js', 'meeting-deletion.js', 'dialog.js', 'saved-schedules.js', 'result-export.js', 'navigation.js', 'meeting-view.js', 'favicon.svg'].map(name => ['/' + name, { body: readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'), type: types[name.split('.').pop()] }]));
+const assets = Object.fromEntries(['index.html', 'styles.css', 'tokens.css', 'app.js', 'demo.js', 'auth-ui.js', 'backend.js', 'everytime-import.js', 'fixed-grid.js', 'schedule-grid.js', 'availability-overview.js', 'response-editor.js', 'meeting-deletion.js', 'dialog.js', 'saved-schedules.js', 'result-export.js', 'navigation.js', 'dates.js', 'meeting-view.js', 'favicon.svg'].map(name => ['/' + name, { body: readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'), type: types[name.split('.').pop()] }]));
 assets['/xlsx-writer.js'] = { body: await exportWriterSource(), type: types.js };
 export async function handleNative(request, DB, address) {
   if (new URL(request.url).pathname.startsWith('/api/auth/')) return handleAuth(request, DB, address);
   const headers = new Headers(request.headers);
   for (const name of [...headers.keys()]) if (name.startsWith('oai-authenticated-')) headers.delete(name);
   const user = sessionUser(request, DB);
-  if (user) { headers.set('oai-authenticated-user-id', user.id); headers.set('oai-authenticated-user-email', user.email); }
+  if (user) { headers.set('oai-authenticated-user-id', user.id); headers.set('oai-authenticated-user-email', user.email); headers.set('oai-authenticated-user-is-guest', String(Boolean(user.guest))); }
   return handle(new Request(request, { headers }), { DB, AUTH_MODE: 'password' }, assets);
 }
 export function startServer() {
@@ -29,7 +29,7 @@ export function startServer() {
   const server = createServer(async (incoming, outgoing) => {
     try {
       const chunks = []; let length = 0;
-      for await (const chunk of incoming) { length += chunk.length; if (length > 50000) { outgoing.writeHead(413, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: '요청 크기를 초과했어요.' })); return; } chunks.push(chunk); }
+      for await (const chunk of incoming) { length += chunk.length; if (length > 100000) { outgoing.writeHead(413, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: '요청 크기를 초과했어요.' })); return; } chunks.push(chunk); }
       const target = new URL(incoming.url, origin);
       if (target.origin !== origin) { outgoing.writeHead(400).end(); return; }
       const request = new Request(target, { method: incoming.method, headers: incoming.headers, ...(!['GET', 'HEAD'].includes(incoming.method) ? { body: Buffer.concat(chunks) } : {}) });

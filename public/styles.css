@@ -338,3 +338,14 @@ input[aria-invalid="true"] { border-color: var(--color-error); }
 }
 
 body.meeting-focus-active { overflow: hidden; }
+
+.date-field { position: relative; display: flex; }
+.date-field > input[type="text"] { padding-right: 56px; }
+.date-picker-button { position: absolute; right: 4px; top: 4px; bottom: 4px; padding-inline: 8px; border: 0; border-radius: 6px; color: var(--color-accent); background: var(--color-paper-2); cursor: pointer; }
+.date-field .native-date-picker { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; border: 0; pointer-events: none; }
+.account-view-settings { max-width: 700px; margin-top: 32px; }
+.account-view-settings h2 { font-size: 1.25rem; margin-bottom: 16px; }
+
+.meeting-page { --schedule-day-width: 110px; }
+.guest-entry { margin-bottom: 40px; }
+.guest-entry h2 { font-size: 1.5rem; margin-bottom: 12px; }

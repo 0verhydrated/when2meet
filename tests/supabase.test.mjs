@@ -102,6 +102,7 @@ test('Supabase RPC preserves ownership, private fixed schedules, aggregate resul
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../supabase/migrations/202612030001_response_options.sql', import.meta.url), 'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/202612030002_meeting_query_performance.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/202612030003_extended_meetings.sql', import.meta.url), 'utf8'));
     await asUser(alice);
     assert.equal((await api('/me')).features.fixed_overrides, true);
     const overrideMeeting=await api('/meetings','POST',{title:'고정 일정 선택',delete_password:'test-delete-password',start_date:date,end_date:date,start_hour:9,end_hour:12});
@@ -122,18 +123,30 @@ test('Supabase RPC preserves ownership, private fixed schedules, aggregate resul
     // Large legacy meetings must remain readable within the API time budget.
     await db.exec('reset role');
     const largeId = 'c'.repeat(32);
-    await db.query("insert into public.meetings(id,owner_id,title,start_date,end_date,start_hour,end_hour) values($1,$2,'14일 약속',$3::date,$3::date+13,0,24)", [largeId,alice,date]);
+    await db.query("insert into public.meetings(id,owner_id,title,start_date,end_date,start_hour,end_hour) values($1,$2,'62일 약속',$3::date,$3::date+61,0,24)", [largeId,alice,date]);
     await db.query(`insert into public.responses(meeting_id,user_id,slots_json)
-      select $1,p.id,(select jsonb_agg(( $2::date+d)::text||'|'||m::text) from generate_series(0,13) d cross join generate_series(0,1410,30) m) from public.profiles p`,[largeId,date]);
+      select $1,p.id,(select jsonb_agg(( $2::date+d)::text||'|'||m::text) from generate_series(0,61) d cross join generate_series(0,1410,30) m) from public.profiles p`,[largeId,date]);
     await asUser(alice);
     const started = performance.now();
     const large = await api('/meetings/'+largeId);
     assert.equal(large.total,2);
-    assert.equal(Object.keys(large.counts).length,672);
+    assert.equal(Object.keys(large.counts).length,2976);
     assert.equal(large.counts[date+'|540'],1);
     assert.ok(performance.now()-started < 3000,'large meeting should load within the API query budget');
+    const lastDay=(await db.query("select ($1::date+61)::text day_value",[date])).rows[0].day_value;
+    const bigMeeting=await api('/meetings','POST',{title:'62일 생성',delete_password:'test-delete-password',start_date:date,end_date:lastDay,start_hour:0,end_hour:24});
+    const allSlots=Array.from({length:62},(_,d)=>Array.from({length:48},(_,i)=>new Date(Date.parse(date)+d*86400000).toISOString().slice(0,10)+'|'+i*30)).flat();
+    assert.equal((await api('/meetings/'+bigMeeting.id+'/response','PUT',{slots:allSlots,version:0,allow_fixed:true})).slots.length,2976);
+    await api('/saved-schedules','POST',{meeting_id:bigMeeting.id,name:'두 달',slots:allSlots,allow_fixed:true});
+    await assert.rejects(api('/meetings','POST',{title:'63일',delete_password:'test-delete-password',start_date:date,end_date:new Date(Date.parse(date)+62*86400000).toISOString().slice(0,10),start_hour:0,end_hour:24}),/62일/);
     await assert.rejects(db.query("select public.when2meet_effective_slots('[]','[]','[]')"),/permission denied/);
-    await db.exec('reset role; set role anon');
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../supabase/migrations/202612030004_public_preview.sql', import.meta.url), 'utf8'));
+    await db.exec('set role anon');
+    const preview=(await db.query('select public.when2meet_public_preview($1) data',[bigMeeting.id])).rows[0].data;
+    assert.deepEqual(Object.keys(preview).sort(),['end_date','id','start_date','title']);
+    assert.equal((await db.query('select public.when2meet_public_preview($1) data',[created.id])).rows[0].data,null);
+
     await assert.rejects(api(path), /permission denied/);
     await db.exec('reset role'); await db.query("select set_config('request.jwt.claim.sub', '', false)"); await db.exec('set role authenticated');
     await assert.rejects(api('/me'), /로그인 후/);
