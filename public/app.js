@@ -150,24 +150,50 @@ async function renderMeeting() {
   selected = new Set((savedMeeting.mine?.slots || []).filter(slot => !blockedBy(slot)));
   fixedSelections = new Set(me.features?.fixed_overrides ? [...selected].filter(fixedBy) : []);
   const directShareUrl = new URL(pageUrl('/m/' + meetingId), location.origin).href;
-  let shareUrl = directShareUrl;
-  renderPage( '<a class="back-link" href="/app">내 약속으로 돌아가기</a>' + appTop(meeting.title, `${dateLabel(meeting.start_date)} ~ ${dateLabel(meeting.end_date)}`) + `<div class="share-panel"><div class="share-controls"><span class="share-label">공유 링크</span>${savedMeeting.can_delete ? '<button class="quiet-button delete-meeting" id="delete-meeting" type="button">약속 삭제</button>' : ''}<button class="copy-link-button" id="copy-link" type="button" aria-label="공유 링크 복사" title="공유 링크 복사"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div><label class="sr-only" for="share-link">참여 링크</label><input id="share-link" class="share-url" readonly hidden value="${escape(shareUrl)}"><p class="helper" id="copy-status" role="status" hidden></p></div><div class="vote-layout"><section id="selection-panel" aria-labelledby="vote-heading"><div class="vote-toolbar"><h2 id="vote-heading">가능한 시간을 선택해 주세요</h2><button class="quiet-button" type="button" id="select-all">고정 일정 제외 모두 선택</button><button class="quiet-button" type="button" id="clear-all">선택 해제</button></div><div class="paint-options"><button class="button secondary" id="paint-toggle" type="button" aria-pressed="false">드래그로 칠하기</button></div><div class="schedule-scroll" tabindex="0" role="region" aria-label="시간표 스크롤"><div class="schedule-grid" id="schedule-grid"></div></div><div class="response-actions"><button class="quiet-button" type="button" id="save-schedule">일정 저장</button><button class="quiet-button" type="button" id="load-schedule">불러오기</button><button class="quiet-button" id="undo-response" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>되돌리기</button><button class="quiet-button" id="retry-response" type="button" hidden>다시 저장</button><button class="quiet-button" id="reload-response" type="button" hidden>저장된 응답 불러오기</button></div><p id="library-status" class="inline-status" role="status" hidden></p><p id="form-status" class="inline-status" role="status"></p></section><aside class="results-panel" id="results" aria-labelledby="overview-heading"></aside></div>`);
-  if (savedMeeting.share_url) {
-    const previewUrl = savedMeeting.share_url;
-    void fetch(previewUrl, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(3000) }).then(response => {
-      if (response.ok) { shareUrl = previewUrl; document.querySelector('#share-link').value = shareUrl; }
-    }).catch(() => {});
+  let shareUrl = savedMeeting.share_url || directShareUrl;
+  let previewReady = !savedMeeting.share_url;
+  renderPage( '<a class="back-link" href="/app">내 약속으로 돌아가기</a>' + appTop(meeting.title, `${dateLabel(meeting.start_date)} ~ ${dateLabel(meeting.end_date)}`) + `<div class="share-panel"><div class="share-controls"><span class="share-label">공유 링크</span>${savedMeeting.can_delete ? '<button class="quiet-button delete-meeting" id="delete-meeting" type="button">약속 삭제</button>' : ''}<button class="copy-link-button" id="copy-link" type="button" aria-label="공유 링크 복사" title="공유 링크 복사"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button><button class="quiet-button" id="copy-direct-link" type="button" hidden>미리보기 없이 복사</button></div><label class="sr-only" for="share-link">참여 링크</label><input id="share-link" class="share-url" readonly hidden value="${escape(shareUrl)}"><p class="helper" id="copy-status" role="status" hidden></p></div><div class="vote-layout"><section id="selection-panel" aria-labelledby="vote-heading"><div class="vote-toolbar"><h2 id="vote-heading">가능한 시간을 선택해 주세요</h2><button class="quiet-button" type="button" id="select-all">고정 일정 제외 모두 선택</button><button class="quiet-button" type="button" id="clear-all">선택 해제</button></div><div class="paint-options"><button class="button secondary" id="paint-toggle" type="button" aria-pressed="false">드래그로 칠하기</button></div><div class="schedule-scroll" tabindex="0" role="region" aria-label="시간표 스크롤"><div class="schedule-grid" id="schedule-grid"></div></div><div class="response-actions"><button class="quiet-button" type="button" id="save-schedule">일정 저장</button><button class="quiet-button" type="button" id="load-schedule">불러오기</button><button class="quiet-button" id="undo-response" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>되돌리기</button><button class="quiet-button" id="retry-response" type="button" hidden>다시 저장</button><button class="quiet-button" id="reload-response" type="button" hidden>저장된 응답 불러오기</button></div><p id="library-status" class="inline-status" role="status" hidden></p><p id="form-status" class="inline-status" role="status"></p></section><aside class="results-panel" id="results" aria-labelledby="overview-heading"></aside></div>`);
+  const shareFeedback = document.querySelector('#copy-status');
+  const directCopy = document.querySelector('#copy-direct-link');
+  const copyButton = document.querySelector('#copy-link');
+  let previewRequest, previewTimer;
+  async function checkPreview() {
+    if (previewReady || previewRequest || !copyButton.isConnected) return;
+    previewRequest = true;
+    try {
+      const previewCheckUrl = new URL(savedMeeting.share_url); previewCheckUrl.searchParams.set('v', String(Date.now()));
+      const preview = await fetch(previewCheckUrl, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      if (preview.ok && preview.headers.get('content-type')?.includes('text/html')) {
+        shareUrl = previewCheckUrl.href; previewReady = true; directCopy.hidden = true; clearInterval(previewTimer);
+        document.querySelector('#share-link').value = shareUrl;
+        if (new URL(shareUrl).origin === location.origin) history.replaceState(history.state, '', shareUrl);
+        shareFeedback.textContent = '카카오톡 미리보기 링크가 준비됐어요.';
+      } else shareFeedback.textContent = '카카오톡 미리보기를 준비 중이에요. 준비되면 이 화면에 자동으로 반영돼요. 먼저 보내려면 ‘미리보기 없이 복사’를 눌러 주세요.';
+    } catch { shareFeedback.textContent = '미리보기 준비 상태를 확인하지 못했어요. 공유 버튼을 눌러 다시 확인하거나 ‘미리보기 없이 복사’를 사용해 주세요.'; }
+    finally { previewRequest = false; shareFeedback.hidden = false; }
   }
+  if (savedMeeting.share_url) {
+    directCopy.hidden = false; shareFeedback.hidden = false; shareFeedback.textContent = '카카오톡 미리보기 준비 상태를 확인하고 있어요…';
+    previewTimer = setInterval(() => { if (!copyButton.isConnected) clearInterval(previewTimer); else if (!document.hidden) void checkPreview(); }, 30000);
+    window.addEventListener('pagehide', () => clearInterval(previewTimer), { once: true });
+    void checkPreview();
+  }
+  async function copyShare(url, message) {
+    const input = document.querySelector('#share-link'); input.value = url;
+    try { await navigator.clipboard.writeText(url); shareFeedback.textContent = message; }
+    catch { input.hidden = false; input.focus(); input.select(); shareFeedback.textContent = '주소를 선택했어요. 복사 단축키로 복사해 주세요.'; }
+    shareFeedback.hidden = false;
+  }
+  directCopy.onclick = () => copyShare(directShareUrl, '미리보기 없는 참여 링크를 복사했어요.');
   const deletionTarget = { ...meeting, has_delete_password: savedMeeting.has_delete_password };
   const deleteButton = document.querySelector('#delete-meeting');
   if (deleteButton) deleteButton.onclick = () => openMeetingDeletion(deletionTarget, async (path, options) => {
     if (options.method === 'DELETE') await responseEditor.flush();
     return api(path, options);
   }, () => { dirty = false; location.href = pageUrl('/app'); });
-  document.querySelector('#copy-link').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl); const feedback = document.querySelector('#copy-status'); feedback.hidden = false; feedback.textContent = savedMeeting.share_url && shareUrl === directShareUrl ? '참여 링크를 복사했어요. 새 약속의 카카오톡 미리보기는 자동 갱신 후 준비돼요.' : '링크를 복사했어요.'; }
-    catch { const input = document.querySelector('#share-link'); input.hidden = false; input.focus(); input.select(); document.querySelector('#copy-status').hidden = false; document.querySelector('#copy-status').textContent = '주소를 선택했어요. 복사 단축키로 복사해 주세요.'; }
+  copyButton.onclick = () => {
+    if (!previewReady) { void checkPreview(); shareFeedback.hidden = false; shareFeedback.textContent = '아직 미리보기가 준비되지 않았어요. 준비되면 이 버튼으로 미리보기 링크를 복사할 수 있어요.'; return; }
+    void copyShare(shareUrl, savedMeeting.share_url ? '카카오톡 미리보기 링크를 복사했어요.' : '참여 링크를 복사했어요.');
   };
   document.querySelector('#select-all').onclick = () => { if (loadingResponse) return; selected = new Set(meetingSlots(meeting).filter(slot => !fixedBy(slot))); changed(); drawGrid(); };
   document.querySelector('#clear-all').onclick = () => { if (loadingResponse) return; selected.clear(); changed(); drawGrid(); };
