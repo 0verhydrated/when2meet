@@ -1,3 +1,4 @@
+import {writePreparedPreviews} from './write-share-previews.mjs';
 import { exportWriterSource } from './export-writer.mjs';
 import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -50,5 +51,6 @@ for (const name of moduleAssets) {
   await writeFile(new URL(name, output), source.replace(/((?:from\s*|import\s*)['"]\.\/[^'"?]+\.js)(['"])/g, `$1?v=${revision}$2`));
 }
 if (supabaseEnabled) await build({ entryPoints: [fileURLToPath(new URL('public/supabase-backend.js', root))], outfile: fileURLToPath(new URL('backend.js', output)), bundle: true, minify: true, format: 'esm', platform: 'browser', target: 'es2022', define: { __SUPABASE_URL__: JSON.stringify(supabaseUrl), __SUPABASE_KEY__: JSON.stringify(supabaseKey) } });
+if (supabaseEnabled) await writePreparedPreviews(output, supabaseUrl);
 await writeFile(new URL('.nojekyll', output), '');
 console.log('Built public GitHub Pages site at pages-dist/');

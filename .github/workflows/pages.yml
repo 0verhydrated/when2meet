@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read
@@ -15,26 +17,42 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.previews.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build:pages
+      - name: Prepare share previews
+        id: previews
+        run: node scripts/fetch-share-previews.mjs
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          PREVIEW_EXPORT_TOKEN: ${{ secrets.PREVIEW_EXPORT_TOKEN }}
+      - if: steps.previews.outputs.changed == 'true'
+        run: npm ci
+      - if: steps.previews.outputs.changed == 'true' && github.event_name != 'schedule'
+        run: npm test
+      - if: steps.previews.outputs.changed == 'true'
+        run: npm run build:pages
         env:
           PUBLIC_SERVICE_ORIGIN: ${{ vars.PUBLIC_SERVICE_ORIGIN }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          MEETING_PREVIEWS_FILE: .local/meeting-previews.json
+      - if: steps.previews.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+      - if: steps.previews.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: pages-dist
 
   deploy:
     needs: build
+    if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write

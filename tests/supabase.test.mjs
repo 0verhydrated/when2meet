@@ -142,7 +142,15 @@ test('Supabase RPC preserves ownership, private fixed schedules, aggregate resul
     await assert.rejects(db.query("select public.when2meet_effective_slots('[]','[]','[]')"),/permission denied/);
     await db.exec('reset role');
     await db.exec(await readFile(new URL('../supabase/migrations/202612030004_public_preview.sql', import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../supabase/migrations/202612090001_preview_export.sql', import.meta.url), 'utf8'));
+    const previewKey='a'.repeat(64);
+    await db.query("insert into public.preview_export_config(token_hash) values(encode(extensions.digest($1,'sha256'),'hex'))",[previewKey]);
     await db.exec('set role anon');
+    await assert.rejects(db.query('select * from public.preview_export_config'),/permission denied/);
+    assert.equal((await db.query('select public.when2meet_preview_export($1) data',['wrong'])).rows[0].data,null);
+    const exported=(await db.query('select public.when2meet_preview_export($1) data',[previewKey])).rows[0].data;
+    assert.ok(exported.length>0);
+    for(const item of exported)assert.deepEqual(Object.keys(item).sort(),['end_date','id','start_date','title']);
     const preview=(await db.query('select public.when2meet_public_preview($1) data',[bigMeeting.id])).rows[0].data;
     assert.deepEqual(Object.keys(preview).sort(),['end_date','id','start_date','title']);
     assert.equal((await db.query('select public.when2meet_public_preview($1) data',[created.id])).rows[0].data,null);

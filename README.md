@@ -104,4 +104,6 @@ Supabase에는 `supabase/migrations/202612030001_response_options.sql`을 먼저
 
 게스트는 약속 링크의 ‘가입 없이 참여하기’에서 닉네임을 입력합니다. 공개 사이트는 Supabase Auth의 익명 세션을 사용하므로 Authentication → Sign In / Providers → Allow anonymous sign-ins를 활성화해야 합니다. 기존 계정·응답과 동일한 소유권 및 수정 버전 검사를 적용합니다. 자체 서버는 비밀번호 계정을 만들지 않고 제한된 요청 횟수의 HttpOnly 세션을 발급합니다. 게스트가 로그아웃하거나 브라우저 데이터를 지우면 기존 응답의 소유권을 복구할 수 없습니다.
 
-카카오톡 미리보기는 `202612030004_public_preview.sql`과 `meeting-share` Edge Function을 사용합니다. `node scripts/build-share-function.mjs`로 만든 코드를 배포하고 이 공개 미리보기 함수만 JWT 검사를 끕니다. 함수는 공개용 RPC로 삭제되지 않은 약속의 ID·이름·기간만 읽습니다. 참가자·응답·고정 일정·이메일은 공개하지 않습니다. 공유 링크 복사 버튼은 미리보기 주소를 복사하며 사람이 열면 기존 약속 화면으로 이동합니다. PNG는 한글 글꼴과 resvg WASM으로 생성합니다. 글꼴과 WASM은 고정된 공식 배포 경로에서 내려받아 함수 인스턴스에서 재사용합니다. 기존에 카카오톡에서 캐시한 링크와 직접 복사한 GitHub Pages 주소에는 새 미리보기가 적용되지 않을 수 있습니다.
+카카오톡 카드는 GitHub Pages의 `/share/<약속 ID>/`에 실제 HTML로 배포하고, PNG는 `meeting-share` Edge Function으로 생성합니다. Supabase 기본 주소는 HTML을 차단하므로 공유 페이지로 사용하지 않습니다. 공유 링크 복사는 준비된 카드 페이지를 우선 사용하며, 아직 페이지가 없는 새 약속은 기본 참여 링크를 복사합니다.
+
+`202612090001_preview_export.sql`은 GitHub 배포 전용 키를 확인한 뒤 약속 ID·이름·기간만 반환합니다. 키 원문은 GitHub Actions의 `PREVIEW_EXPORT_TOKEN`에만 저장하고 데이터베이스에는 SHA-256 해시만 둡니다. 참가자·응답·개인 고정 일정·이메일은 내보내지 않습니다. 5분 간격의 GitHub Actions가 메타데이터 변경을 확인하며, 변경이 있을 때만 카드 페이지를 다시 배포합니다. GitHub 예약 실행 지연이나 카카오톡 캐시로 인해 새 약속의 미리보기 반영은 늦어질 수 있습니다. 직접 복사한 기본 약속 주소 대신 ‘공유 링크 복사’ 버튼을 사용합니다.

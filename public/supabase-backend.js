@@ -50,6 +50,6 @@ export async function requestApi(path, options = {}) {
   if (error) { const failure = new Error(error.code === 'P0001' || error.code === '22023' ? error.message : '요청을 처리하지 못했어요. 다시 시도해 주세요.'); failure.code = error.code; throw failure; }
   if (data?.error) throw new Error(data.error);
   if (path === '/me') return { ...data, user: { ...data.user, email: identity.user.email || '', guest: Boolean(identity.user.is_anonymous) } };
-  if (/^\/meetings\/[a-f0-9]{32}$/.test(path) && (!options.method || options.method === 'GET')) return { ...data, share_url: __SUPABASE_URL__ + '/functions/v1/meeting-share?id=' + path.split('/').at(-1) };
+  if (/^\/meetings\/[a-f0-9]{32}$/.test(path) && (!options.method || options.method === 'GET')) return { ...data, share_url: new URL('./share/' + path.split('/').at(-1) + '/', import.meta.url).href };
   return data;
 }
